@@ -79,6 +79,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    Future<void> pumpFrame() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+
     await tester.pumpWidget(
       ArdiStudioApp(
         takesRepository: repo,
@@ -88,7 +93,7 @@ void main() {
         autoInitialize: false,
       ),
     );
-    await tester.pumpAndSettle();
+    await pumpFrame();
 
     // Verify Screen 1: Recording Studio + DESIGN.md background color
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
@@ -100,34 +105,34 @@ void main() {
 
     // Switch layer to Sound Integration
     await tester.tap(find.text('Sound Integration').first);
-    await tester.pumpAndSettle();
+    await pumpFrame();
     expect(find.text('Primary Microphone'), findsOneWidget);
 
     // Open Quick Sources Modal -> Open Full Device Display Selection Screen
     await tester.tap(find.text('Sources'));
-    await tester.pumpAndSettle();
+    await pumpFrame();
     expect(find.text('Input & Capture Sources'), findsOneWidget);
 
     await tester.tap(find.text('Buka Pengaturan Lengkap'));
-    await tester.pumpAndSettle();
+    await pumpFrame();
     expect(find.text('Device Display Selection'), findsOneWidget);
     expect(find.text('Device Layer Settings'), findsOneWidget);
 
     // Return to Studio
     await tester.tap(find.text('Back to Studio'));
-    await tester.pumpAndSettle();
+    await pumpFrame();
     expect(find.text('Capture Layers'), findsOneWidget);
 
     // Navigate to Screen 3: Post-Recording Preview & Export
     await tester.tap(find.text('Preview & Export'));
-    await tester.pumpAndSettle();
+    await pumpFrame();
     expect(find.text('Post-Recording Preview & Export'), findsOneWidget);
     expect(find.text('Quick Trim Range'), findsOneWidget);
     expect(find.text('Mode Cepat (Hardware / Hemat CPU)'), findsOneWidget);
 
     // Navigate to Screen 4: Takes & Recordings Library
     await tester.tap(find.text('Takes Library'));
-    await tester.pumpAndSettle();
+    await pumpFrame();
     expect(find.text('Takes & Recordings Library'), findsOneWidget);
     expect(find.text('Take Inspector'), findsOneWidget);
     expect(find.text('TAKE 04 · Product Walkthrough'), findsOneWidget);

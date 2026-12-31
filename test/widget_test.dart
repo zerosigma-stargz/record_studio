@@ -62,7 +62,8 @@ void main() {
         autoInitialize: false,
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
 
     expect(find.text('Ardi Studio'), findsOneWidget);
     expect(find.text('Start Recording'), findsOneWidget);

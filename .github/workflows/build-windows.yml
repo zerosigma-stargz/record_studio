@@ -56,7 +56,14 @@ jobs:
         run: dart analyze --fatal-warnings
 
       - name: Run unit & widget tests
-        run: flutter test --timeout 60s -r expanded
+        shell: pwsh
+        run: |
+          flutter test --timeout 60s -r expanded 2>&1 | Tee-Object -Variable testOut
+          if ($LASTEXITCODE -ne 0) {
+            $failLines = ($testOut | Select-String -Pattern '\[E\]|Exception|overflowed|Expected:|Actual:|Some tests failed' | Select-Object -First 8) -join ' | '
+            Write-Output "::error::flutter test failed: $failLines"
+            exit $LASTEXITCODE
+          }
 
       - name: Build Windows Release (.exe)
         run: flutter build windows --release

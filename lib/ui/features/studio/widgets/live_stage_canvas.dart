@@ -550,33 +550,39 @@ class _InLaptopControlDock extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          InkWell(
-            borderRadius: ArdiRadius.fullBorder,
-            onTap: () => viewModel.selectLayer(StudioLayerType.sound),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: soundEnabled
-                          ? ArdiColors.success
-                          : ArdiColors.outline,
-                      shape: BoxShape.circle,
+          Flexible(
+            child: InkWell(
+              borderRadius: ArdiRadius.fullBorder,
+              onTap: () => viewModel.selectLayer(StudioLayerType.sound),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: soundEnabled
+                            ? ArdiColors.success
+                            : ArdiColors.outline,
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'INTERNAL MIC + SYS',
-                    style: ArdiTypography.monoSm(color: ArdiColors.onSurface),
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'INTERNAL MIC + SYS',
+                        style: ArdiTypography.monoSm(color: ArdiColors.onSurface),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
+          const SizedBox(width: ArdiSpacing.gutterSm),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [

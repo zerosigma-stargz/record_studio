@@ -75,38 +75,45 @@ class _QuickSourcesDialogState extends State<_QuickSourcesDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: const BoxDecoration(
-                              color: ArdiColors.surfaceContainerHighest,
-                              shape: BoxShape.circle,
-                            ),
-                            alignment: Alignment.center,
-                            child: const Icon(
-                              Icons.cast_connected,
-                              size: 20,
-                              color: ArdiColors.secondary,
-                            ),
-                          ),
-                          const SizedBox(width: ArdiSpacing.gutterMd),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Input & Capture Sources',
-                                style: ArdiTypography.headlineMd(),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: const BoxDecoration(
+                                color: ArdiColors.surfaceContainerHighest,
+                                shape: BoxShape.circle,
                               ),
-                              Text(
-                                'Ganti sumber layar atau jendela aplikasi secara cepat',
-                                style: ArdiTypography.bodySm(),
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                Icons.cast_connected,
+                                size: 20,
+                                color: ArdiColors.secondary,
                               ),
-                            ],
-                          ),
-                        ],
+                            ),
+                            const SizedBox(width: ArdiSpacing.gutterMd),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Input & Capture Sources',
+                                    style: ArdiTypography.headlineMd(),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    'Ganti sumber layar atau jendela aplikasi secara cepat',
+                                    style: ArdiTypography.bodySm(),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: ArdiSpacing.gutterSm),
                       ArdiIconButton(
                         icon: Icons.close,
                         tooltip: 'Tutup panel Sources',
@@ -277,26 +284,32 @@ class _QuickSourcesDialogState extends State<_QuickSourcesDialog> {
                   const Divider(color: ArdiColors.outlineVariant, height: 1),
                   const SizedBox(height: ArdiSpacing.gutterMd),
 
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      ArdiPillButton(
-                        label: 'Buka Pengaturan Lengkap',
-                        icon: Icons.tune,
-                        onPressed: widget.onOpenFullSettings,
-                      ),
-                      ArdiPillButton(
-                        label: 'Terapkan Source',
-                        variant: ArdiButtonVariant.primary,
-                        enabled: selected != null,
-                        onPressed: selected == null
-                            ? null
-                            : () {
-                                widget.viewModel.selectCaptureSource(selected.id);
-                                Navigator.of(context).pop();
-                              },
-                      ),
-                    ],
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: ArdiSpacing.gutterSm,
+                      runSpacing: ArdiSpacing.gutterSm,
+                      children: [
+                        ArdiPillButton(
+                          label: 'Buka Pengaturan Lengkap',
+                          icon: Icons.tune,
+                          onPressed: widget.onOpenFullSettings,
+                        ),
+                        ArdiPillButton(
+                          label: 'Terapkan Source',
+                          variant: ArdiButtonVariant.primary,
+                          enabled: selected != null,
+                          onPressed: selected == null
+                              ? null
+                              : () {
+                                  widget.viewModel.selectCaptureSource(selected.id);
+                                  Navigator.of(context).pop();
+                                },
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),

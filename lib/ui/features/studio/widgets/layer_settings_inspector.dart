@@ -122,16 +122,24 @@ class _CameraSettingsPanel extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Ring Color', style: ArdiTypography.labelSm()),
-                  Text(
-                    cam.ringSwatch.label,
-                    style: ArdiTypography.monoSm(color: ArdiColors.primary),
-                  ),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ring Color',
+                      style: ArdiTypography.labelSm(),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      cam.ringSwatch.label,
+                      style: ArdiTypography.monoSm(color: ArdiColors.primary),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: ArdiSpacing.gutterSm),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: RingSwatch.values.map((swatch) {
@@ -309,7 +317,11 @@ class _SoundSettingsPanel extends StatelessWidget {
               .map(
                 (m) => DropdownMenuItem<SystemAudioMode>(
                   value: m,
-                  child: Text(m.label),
+                  child: Text(
+                    m.label,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
                 ),
               )
               .toList(),
@@ -396,7 +408,11 @@ class _DeviceSettingsPanel extends StatelessWidget {
               .map(
                 (p) => DropdownMenuItem<CaptureResolutionPreset>(
                   value: p,
-                  child: Text(p.dropdownLabel),
+                  child: Text(
+                    p.dropdownLabel,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
                 ),
               )
               .toList(),

@@ -25,38 +25,45 @@ Future<void> showTutorialsModal(BuildContext context) {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: const BoxDecoration(
-                            color: ArdiColors.surfaceContainerHighest,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.help,
-                            size: 20,
-                            color: ArdiColors.primary,
-                          ),
-                        ),
-                        const SizedBox(width: ArdiSpacing.gutterMd),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Studio Tutorials',
-                              style: ArdiTypography.headlineMd(),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: const BoxDecoration(
+                              color: ArdiColors.surfaceContainerHighest,
+                              shape: BoxShape.circle,
                             ),
-                            Text(
-                              'Quick walkthrough for Camera Circle, Sound Integration, and Device Layer',
-                              style: ArdiTypography.bodySm(),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.help,
+                              size: 20,
+                              color: ArdiColors.primary,
                             ),
-                          ],
-                        ),
-                      ],
+                          ),
+                          const SizedBox(width: ArdiSpacing.gutterMd),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Studio Tutorials',
+                                  style: ArdiTypography.headlineMd(),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  'Quick walkthrough for Camera Circle, Sound Integration, and Device Layer',
+                                  style: ArdiTypography.bodySm(),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: ArdiSpacing.gutterSm),
                     ArdiIconButton(
                       icon: Icons.close,
                       tooltip: 'Close tutorials',

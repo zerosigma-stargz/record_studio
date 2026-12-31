@@ -205,35 +205,42 @@ class _BroadcastHeaderShell extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: const BoxDecoration(
-                        color: ArdiColors.primary,
-                        shape: BoxShape.circle,
+                Expanded(
+                  flex: 4,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: const BoxDecoration(
+                          color: ArdiColors.primary,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.radio_button_checked,
+                          size: 18,
+                          color: ArdiColors.onPrimary,
+                        ),
                       ),
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.radio_button_checked,
-                        size: 18,
-                        color: ArdiColors.onPrimary,
+                      const SizedBox(width: ArdiSpacing.gutterMd),
+                      Text('Ardi Studio', style: ArdiTypography.headlineMd()),
+                      const SizedBox(width: ArdiSpacing.gutterSm),
+                      Flexible(
+                        child: Text(
+                          viewModel.activeSource != null
+                              ? '${viewModel.activeSource!.tag} · ${viewModel.activeSource!.resolutionLabel}'
+                              : 'LIVE LAPTOP STUDIO',
+                          style: ArdiTypography.monoSm(),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterMd),
-                    Text('Ardi Studio', style: ArdiTypography.headlineMd()),
-                    const SizedBox(width: ArdiSpacing.gutterSm),
-                    Text(
-                      viewModel.activeSource != null
-                          ? '${viewModel.activeSource!.tag} · ${viewModel.activeSource!.resolutionLabel}'
-                          : 'LIVE LAPTOP STUDIO',
-                      style: ArdiTypography.monoSm(),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+                const SizedBox(width: ArdiSpacing.gutterSm),
                 Flexible(
+                  flex: 8,
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
@@ -291,60 +298,68 @@ class _BroadcastHeaderShell extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 // Timecode + Dual-Channel Audio Meters
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: dotColor,
-                        shape: BoxShape.circle,
-                      ),
+                Flexible(
+                  flex: 5,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: dotColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterSm),
+                        Text(
+                          stateLabel,
+                          style: ArdiTypography.monoSm(color: stateTextColor),
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterSm),
+                        Text(
+                          viewModel.formattedTimecode,
+                          style: ArdiTypography.monoLg(),
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterXl),
+                        Container(
+                          height: 20,
+                          width: 1,
+                          color: ArdiColors.outlineVariant,
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterLg),
+                        _AudioMeterWidget(
+                          icon: Icons.mic,
+                          iconColor: ArdiColors.success,
+                          label: 'MIC',
+                          level: viewModel.micMeterLevel,
+                          dbText: '${viewModel.micDbReadout} dB',
+                          barColor: viewModel.micMeterLevel > 0.85
+                              ? ArdiColors.warning
+                              : ArdiColors.success,
+                          barWidth: 88,
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterLg),
+                        _AudioMeterWidget(
+                          icon: Icons.volume_up,
+                          iconColor: ArdiColors.primary,
+                          label: 'SYS',
+                          level: viewModel.sysMeterLevel,
+                          dbText: '${viewModel.sysDbReadout} dB',
+                          barColor: ArdiColors.primary,
+                          barWidth: 76,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: ArdiSpacing.gutterSm),
-                    Text(
-                      stateLabel,
-                      style: ArdiTypography.monoSm(color: stateTextColor),
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterSm),
-                    Text(
-                      viewModel.formattedTimecode,
-                      style: ArdiTypography.monoLg(),
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterXl),
-                    Container(
-                      height: 20,
-                      width: 1,
-                      color: ArdiColors.outlineVariant,
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterLg),
-                    _AudioMeterWidget(
-                      icon: Icons.mic,
-                      iconColor: ArdiColors.success,
-                      label: 'MIC',
-                      level: viewModel.micMeterLevel,
-                      dbText: '${viewModel.micDbReadout} dB',
-                      barColor: viewModel.micMeterLevel > 0.85
-                          ? ArdiColors.warning
-                          : ArdiColors.success,
-                      barWidth: 88,
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterLg),
-                    _AudioMeterWidget(
-                      icon: Icons.volume_up,
-                      iconColor: ArdiColors.primary,
-                      label: 'SYS',
-                      level: viewModel.sysMeterLevel,
-                      dbText: '${viewModel.sysDbReadout} dB',
-                      barColor: ArdiColors.primary,
-                      barWidth: 76,
-                    ),
-                  ],
+                  ),
                 ),
+                const SizedBox(width: ArdiSpacing.gutterSm),
 
                 // Primary Transport Controls
                 Flexible(
+                  flex: 6,
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(

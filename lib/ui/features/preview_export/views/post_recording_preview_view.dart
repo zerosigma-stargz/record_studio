@@ -172,62 +172,77 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ArdiPillButton(
-                      label: 'Back to Studio',
-                      icon: Icons.arrow_back,
-                      compact: true,
-                      onPressed: widget.onBackToStudio,
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterMd),
-                    Container(
-                      height: 20,
-                      width: 1,
-                      color: ArdiColors.outlineVariant,
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterMd),
-                    Text(
-                      'Post-Recording Preview & Export',
-                      style: ArdiTypography.headlineMd(),
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterSm),
-                    Text(
-                      '$takeCode · COMPOSITE RENDER',
-                      style: ArdiTypography.monoSm(),
-                    ),
-                  ],
+                Expanded(
+                  flex: 5,
+                  child: Row(
+                    children: [
+                      ArdiPillButton(
+                        label: 'Back to Studio',
+                        icon: Icons.arrow_back,
+                        compact: true,
+                        onPressed: widget.onBackToStudio,
+                      ),
+                      const SizedBox(width: ArdiSpacing.gutterMd),
+                      Container(
+                        height: 20,
+                        width: 1,
+                        color: ArdiColors.outlineVariant,
+                      ),
+                      const SizedBox(width: ArdiSpacing.gutterMd),
+                      Flexible(
+                        child: Text(
+                          'Post-Recording Preview & Export',
+                          style: ArdiTypography.headlineMd(),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: ArdiSpacing.gutterSm),
+                      Flexible(
+                        child: Text(
+                          '$takeCode · COMPOSITE RENDER',
+                          style: ArdiTypography.monoSm(),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ArdiStatusBadge(
-                      label: statusText,
-                      textColor: statusColor,
-                      dotColor: statusColor,
-                      backgroundColor: ArdiColors.surfaceContainerHigh,
+                const SizedBox(width: ArdiSpacing.gutterSm),
+                Flexible(
+                  flex: 7,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ArdiStatusBadge(
+                          label: statusText,
+                          textColor: statusColor,
+                          dotColor: statusColor,
+                          backgroundColor: ArdiColors.surfaceContainerHigh,
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterSm),
+                        ArdiPillButton(
+                          label: 'Takes Library',
+                          icon: Icons.video_library,
+                          iconColor: ArdiColors.tertiary,
+                          compact: true,
+                          onPressed: widget.onOpenTakesLibrary,
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterSm),
+                        ArdiPillButton(
+                          label: vm.isExporting
+                              ? 'Rendering...'
+                              : (progress.status == RenderStatus.completed
+                                  ? 'Saved to Takes ✓'
+                                  : 'Render & Export'),
+                          variant: ArdiButtonVariant.primary,
+                          enabled: !vm.isExporting,
+                          onPressed: vm.startExport,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: ArdiSpacing.gutterSm),
-                    ArdiPillButton(
-                      label: 'Takes Library',
-                      icon: Icons.video_library,
-                      iconColor: ArdiColors.tertiary,
-                      compact: true,
-                      onPressed: widget.onOpenTakesLibrary,
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterSm),
-                    ArdiPillButton(
-                      label: vm.isExporting
-                          ? 'Rendering...'
-                          : (progress.status == RenderStatus.completed
-                              ? 'Saved to Takes ✓'
-                              : 'Render & Export'),
-                      variant: ArdiButtonVariant.primary,
-                      enabled: !vm.isExporting,
-                      onPressed: vm.startExport,
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -243,30 +258,33 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Wrap(
-                  spacing: ArdiSpacing.gutterXl,
-                  runSpacing: ArdiSpacing.gutterSm,
-                  children: [
-                    _TelemetryPair(
-                      icon: Icons.schedule,
-                      iconColor: ArdiColors.primary,
-                      label: 'RAW:',
-                      value: formatMmSs(rawSec),
-                    ),
-                    _TelemetryPair(
-                      icon: Icons.content_cut,
-                      iconColor: ArdiColors.tertiary,
-                      label: 'TRIMMED:',
-                      value: formatMmSs(settings.trimmedDurationSeconds),
-                    ),
-                    _TelemetryPair(
-                      icon: Icons.storage,
-                      iconColor: ArdiColors.success,
-                      label: 'EST. SIZE:',
-                      value: '${settings.estimatedMegabytes} MB',
-                    ),
-                  ],
+                Expanded(
+                  child: Wrap(
+                    spacing: ArdiSpacing.gutterXl,
+                    runSpacing: ArdiSpacing.gutterSm,
+                    children: [
+                      _TelemetryPair(
+                        icon: Icons.schedule,
+                        iconColor: ArdiColors.primary,
+                        label: 'RAW:',
+                        value: formatMmSs(rawSec),
+                      ),
+                      _TelemetryPair(
+                        icon: Icons.content_cut,
+                        iconColor: ArdiColors.tertiary,
+                        label: 'TRIMMED:',
+                        value: formatMmSs(settings.trimmedDurationSeconds),
+                      ),
+                      _TelemetryPair(
+                        icon: Icons.storage,
+                        iconColor: ArdiColors.success,
+                        label: 'EST. SIZE:',
+                        value: '${settings.estimatedMegabytes} MB',
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: ArdiSpacing.gutterSm),
                 ArdiPillButton(
                   label: 'Reset Trim',
                   icon: Icons.restart_alt,
@@ -570,7 +588,11 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
                 .map(
                   (f) => DropdownMenuItem<ExportContainerFormat>(
                     value: f,
-                    child: Text(f.label),
+                    child: Text(
+                      f.label,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                    ),
                   ),
                 )
                 .toList(),
@@ -587,7 +609,11 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
                 .map(
                   (r) => DropdownMenuItem<ExportResolutionPreset>(
                     value: r,
-                    child: Text(r.label),
+                    child: Text(
+                      r.label,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                    ),
                   ),
                 )
                 .toList(),
@@ -719,7 +745,7 @@ class _TrimTrackRow extends StatelessWidget {
     return Row(
       children: [
         SizedBox(
-          width: 64,
+          width: 76,
           child: Text(label, style: ArdiTypography.monoSm()),
         ),
         Expanded(
@@ -840,7 +866,14 @@ class _RenderProgressBox extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(framesText, style: ArdiTypography.monoSm()),
+              Flexible(
+                child: Text(
+                  framesText,
+                  style: ArdiTypography.monoSm(),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: ArdiSpacing.gutterSm),
               Text(progress.etaDisplay, style: ArdiTypography.monoSm()),
             ],
           ),

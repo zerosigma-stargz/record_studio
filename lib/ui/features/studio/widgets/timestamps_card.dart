@@ -34,15 +34,17 @@ class TimestampsCard extends StatelessWidget {
                 children: [
                   const Icon(Icons.schedule, size: 20, color: ArdiColors.primary),
                   const SizedBox(width: ArdiSpacing.gutterSm),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Recording Timestamps', style: ArdiTypography.headlineMd()),
-                      Text(
-                        'Mark key moments or toggle on-screen timecode (Ctrl+M)',
-                        style: ArdiTypography.bodySm(),
-                      ),
-                    ],
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Recording Timestamps', style: ArdiTypography.headlineMd()),
+                        Text(
+                          'Mark key moments or toggle on-screen timecode (Ctrl+M)',
+                          style: ArdiTypography.bodySm(),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),

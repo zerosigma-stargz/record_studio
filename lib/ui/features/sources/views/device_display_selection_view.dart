@@ -129,62 +129,77 @@ class _DeviceDisplaySelectionViewState
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ArdiPillButton(
-                      label: 'Back to Studio',
-                      icon: Icons.arrow_back,
-                      compact: true,
-                      onPressed: widget.onBackToStudio,
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterMd),
-                    Container(
-                      height: 20,
-                      width: 1,
-                      color: ArdiColors.outlineVariant,
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterMd),
-                    Text(
-                      'Device Display Selection',
-                      style: ArdiTypography.headlineMd(),
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterSm),
-                    Text(
-                      'DEVICE CAPTURE LAYER · SOURCE PICKER',
-                      style: ArdiTypography.monoSm(),
-                    ),
-                  ],
+                Expanded(
+                  flex: 7,
+                  child: Row(
+                    children: [
+                      ArdiPillButton(
+                        label: 'Back to Studio',
+                        icon: Icons.arrow_back,
+                        compact: true,
+                        onPressed: widget.onBackToStudio,
+                      ),
+                      const SizedBox(width: ArdiSpacing.gutterMd),
+                      Container(
+                        height: 20,
+                        width: 1,
+                        color: ArdiColors.outlineVariant,
+                      ),
+                      const SizedBox(width: ArdiSpacing.gutterMd),
+                      Flexible(
+                        child: Text(
+                          'Device Display Selection',
+                          style: ArdiTypography.headlineMd(),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: ArdiSpacing.gutterSm),
+                      Flexible(
+                        child: Text(
+                          'DEVICE CAPTURE LAYER · SOURCE PICKER',
+                          style: ArdiTypography.monoSm(),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ArdiPillButton(
-                      label: vm.isScanningDevices
-                          ? 'Scanning...'
-                          : 'Rescan Devices',
-                      icon: Icons.refresh,
-                      iconColor: ArdiColors.primary,
-                      enabled: !vm.isScanningDevices,
-                      onPressed: () => vm.rescanDevices(startWebcam: true),
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterSm),
-                    ArdiPillButton(
-                      label: _appliedFeedback
-                          ? 'Source Applied'
-                          : 'Use Selected Source',
-                      variant: ArdiButtonVariant.primary,
-                      onPressed: () {
-                        setState(() => _appliedFeedback = true);
-                        Future<void>.delayed(
-                          const Duration(milliseconds: 500),
-                          () {
-                            if (mounted) widget.onBackToStudio();
+                const SizedBox(width: ArdiSpacing.gutterSm),
+                Flexible(
+                  flex: 5,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ArdiPillButton(
+                          label: vm.isScanningDevices
+                              ? 'Scanning...'
+                              : 'Rescan Devices',
+                          icon: Icons.refresh,
+                          iconColor: ArdiColors.primary,
+                          enabled: !vm.isScanningDevices,
+                          onPressed: () => vm.rescanDevices(startWebcam: true),
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterSm),
+                        ArdiPillButton(
+                          label: _appliedFeedback
+                              ? 'Source Applied'
+                              : 'Use Selected Source',
+                          variant: ArdiButtonVariant.primary,
+                          onPressed: () {
+                            setState(() => _appliedFeedback = true);
+                            Future<void>.delayed(
+                              const Duration(milliseconds: 500),
+                              () {
+                                if (mounted) widget.onBackToStudio();
+                              },
+                            );
                           },
-                        );
-                      },
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -200,61 +215,70 @@ class _DeviceDisplaySelectionViewState
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Wrap(
-                  spacing: ArdiSpacing.gutterXs,
-                  children: [
-                    _FilterPill(
-                      label: 'All Sources',
-                      selected: _filter == 'all',
-                      onTap: () => setState(() => _filter = 'all'),
-                    ),
-                    _FilterPill(
-                      label: 'Displays',
-                      selected: _filter == 'display',
-                      onTap: () => setState(() => _filter = 'display'),
-                    ),
-                    _FilterPill(
-                      label: 'Windows',
-                      selected: _filter == 'window',
-                      onTap: () => setState(() => _filter = 'window'),
-                    ),
-                  ],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '${vm.availableSources.length} SOURCES',
-                      style: ArdiTypography.monoSm(),
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterMd),
-                    Container(
-                      height: 16,
-                      width: 1,
-                      color: ArdiColors.outlineVariant,
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterMd),
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: active != null
-                            ? ArdiColors.tertiary
-                            : ArdiColors.outline,
-                        shape: BoxShape.circle,
+                Expanded(
+                  child: Wrap(
+                    spacing: ArdiSpacing.gutterXs,
+                    runSpacing: ArdiSpacing.gutterXs,
+                    children: [
+                      _FilterPill(
+                        label: 'All Sources',
+                        selected: _filter == 'all',
+                        onTap: () => setState(() => _filter = 'all'),
                       ),
+                      _FilterPill(
+                        label: 'Displays',
+                        selected: _filter == 'display',
+                        onTap: () => setState(() => _filter = 'display'),
+                      ),
+                      _FilterPill(
+                        label: 'Windows',
+                        selected: _filter == 'window',
+                        onTap: () => setState(() => _filter = 'window'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: ArdiSpacing.gutterSm),
+                Flexible(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${vm.availableSources.length} SOURCES',
+                          style: ArdiTypography.monoSm(),
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterMd),
+                        Container(
+                          height: 16,
+                          width: 1,
+                          color: ArdiColors.outlineVariant,
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterMd),
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: active != null
+                                ? ArdiColors.tertiary
+                                : ArdiColors.outline,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          (active?.name ?? 'NO SOURCE').toUpperCase(),
+                          style: ArdiTypography.monoSm(color: ArdiColors.onSurface),
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterMd),
+                        Text(
+                          dev.resolutionPreset.badge,
+                          style: ArdiTypography.monoSm(color: ArdiColors.primary),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      (active?.name ?? 'NO SOURCE').toUpperCase(),
-                      style: ArdiTypography.monoSm(color: ArdiColors.onSurface),
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterMd),
-                    Text(
-                      dev.resolutionPreset.badge,
-                      style: ArdiTypography.monoSm(color: ArdiColors.primary),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -437,7 +461,11 @@ class _DeviceDisplaySelectionViewState
                 .map(
                   (r) => DropdownMenuItem<CaptureRegion>(
                     value: r,
-                    child: Text(r.label),
+                    child: Text(
+                      r.label,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                    ),
                   ),
                 )
                 .toList(),
@@ -453,7 +481,11 @@ class _DeviceDisplaySelectionViewState
                 .map(
                   (p) => DropdownMenuItem<CaptureResolutionPreset>(
                     value: p,
-                    child: Text(p.dropdownLabel),
+                    child: Text(
+                      p.dropdownLabel,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                    ),
                   ),
                 )
                 .toList(),

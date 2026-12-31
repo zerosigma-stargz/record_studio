@@ -137,33 +137,41 @@ class _TakesLibraryViewState extends State<TakesLibraryView> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ArdiPillButton(
-                      label: 'Back to Studio',
-                      icon: Icons.arrow_back,
-                      compact: true,
-                      onPressed: widget.onBackToStudio,
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterMd),
-                    Container(
-                      height: 20,
-                      width: 1,
-                      color: ArdiColors.outlineVariant,
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterMd),
-                    Text(
-                      'Takes & Recordings Library',
-                      style: ArdiTypography.headlineMd(),
-                    ),
-                    const SizedBox(width: ArdiSpacing.gutterSm),
-                    Text(
-                      'SESSION ARCHIVE · ${vm.allTakes.length} TAKES',
-                      style: ArdiTypography.monoSm(),
-                    ),
-                  ],
+                Expanded(
+                  child: Row(
+                    children: [
+                      ArdiPillButton(
+                        label: 'Back to Studio',
+                        icon: Icons.arrow_back,
+                        compact: true,
+                        onPressed: widget.onBackToStudio,
+                      ),
+                      const SizedBox(width: ArdiSpacing.gutterMd),
+                      Container(
+                        height: 20,
+                        width: 1,
+                        color: ArdiColors.outlineVariant,
+                      ),
+                      const SizedBox(width: ArdiSpacing.gutterMd),
+                      Flexible(
+                        child: Text(
+                          'Takes & Recordings Library',
+                          style: ArdiTypography.headlineMd(),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: ArdiSpacing.gutterSm),
+                      Flexible(
+                        child: Text(
+                          'SESSION ARCHIVE · ${vm.allTakes.length} TAKES',
+                          style: ArdiTypography.monoSm(),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: ArdiSpacing.gutterSm),
                 ArdiPillButton(
                   label: 'New Recording',
                   icon: Icons.fiber_manual_record,
@@ -184,31 +192,35 @@ class _TakesLibraryViewState extends State<TakesLibraryView> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Wrap(
-                  spacing: ArdiSpacing.gutterXs,
-                  children: [
-                    _LibraryFilterPill(
-                      label: 'All Takes',
-                      selected: vm.activeFilter == TakesFilter.all,
-                      onTap: () => vm.setFilter(TakesFilter.all),
-                    ),
-                    _LibraryFilterPill(
-                      label: 'Exported',
-                      selected: vm.activeFilter == TakesFilter.exported,
-                      onTap: () => vm.setFilter(TakesFilter.exported),
-                    ),
-                    _LibraryFilterPill(
-                      label: 'Drafts',
-                      selected: vm.activeFilter == TakesFilter.draft,
-                      onTap: () => vm.setFilter(TakesFilter.draft),
-                    ),
-                    _LibraryFilterPill(
-                      label: 'Starred (${vm.starredCount})',
-                      selected: vm.activeFilter == TakesFilter.starred,
-                      onTap: () => vm.setFilter(TakesFilter.starred),
-                    ),
-                  ],
+                Expanded(
+                  child: Wrap(
+                    spacing: ArdiSpacing.gutterXs,
+                    runSpacing: ArdiSpacing.gutterXs,
+                    children: [
+                      _LibraryFilterPill(
+                        label: 'All Takes',
+                        selected: vm.activeFilter == TakesFilter.all,
+                        onTap: () => vm.setFilter(TakesFilter.all),
+                      ),
+                      _LibraryFilterPill(
+                        label: 'Exported',
+                        selected: vm.activeFilter == TakesFilter.exported,
+                        onTap: () => vm.setFilter(TakesFilter.exported),
+                      ),
+                      _LibraryFilterPill(
+                        label: 'Drafts',
+                        selected: vm.activeFilter == TakesFilter.draft,
+                        onTap: () => vm.setFilter(TakesFilter.draft),
+                      ),
+                      _LibraryFilterPill(
+                        label: 'Starred (${vm.starredCount})',
+                        selected: vm.activeFilter == TakesFilter.starred,
+                        onTap: () => vm.setFilter(TakesFilter.starred),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: ArdiSpacing.gutterSm),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -504,6 +516,7 @@ class _TakesLibraryViewState extends State<TakesLibraryView> {
                     ],
                   ),
                 ),
+                const SizedBox(width: ArdiSpacing.gutterSm),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -520,6 +533,8 @@ class _TakesLibraryViewState extends State<TakesLibraryView> {
                     Text(
                       selected.takeCode,
                       style: ArdiTypography.monoSm(color: ArdiColors.primary),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
@@ -619,7 +634,14 @@ class _TakesLibraryViewState extends State<TakesLibraryView> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Remove from local archive', style: ArdiTypography.bodySm()),
+              Expanded(
+                child: Text(
+                  'Remove from local archive',
+                  style: ArdiTypography.bodySm(),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: ArdiSpacing.gutterSm),
               ArdiPillButton(
                 label: vm.pendingDeleteConfirm ? 'Confirm Delete' : 'Delete Take',
                 icon: Icons.delete_outline,
