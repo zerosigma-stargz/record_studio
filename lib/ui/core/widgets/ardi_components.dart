@@ -132,6 +132,15 @@ class _ArdiPillButtonState extends State<ArdiPillButton> {
             : ArdiSpacing.gutterLg);
     final verticalPad = widget.compact ? 6.0 : 9.0;
 
+    final labelText = Text(
+      widget.label,
+      style: widget.compact
+          ? ArdiTypography.labelSm(color: fg)
+          : ArdiTypography.labelLg(color: fg),
+      overflow: TextOverflow.ellipsis,
+      maxLines: 1,
+    );
+
     return MouseRegion(
       cursor: isDisabled ? SystemMouseCursors.forbidden : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -165,16 +174,7 @@ class _ArdiPillButtonState extends State<ArdiPillButton> {
                   ),
                   const SizedBox(width: 6),
                 ],
-                Flexible(
-                  child: Text(
-                    widget.label,
-                    style: widget.compact
-                        ? ArdiTypography.labelSm(color: fg)
-                        : ArdiTypography.labelLg(color: fg),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ),
+                if (widget.expand) Flexible(child: labelText) else labelText,
               ],
             ),
           ),

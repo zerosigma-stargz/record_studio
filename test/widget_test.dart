@@ -5,16 +5,16 @@ import 'package:ardi_studio/data/repositories/takes_repository.dart';
 import 'package:ardi_studio/data/services/hotkey_service.dart';
 import 'package:ardi_studio/data/services/webcam_preview_service.dart';
 import 'package:ardi_studio/data/services/win32_capture_source_service.dart';
+import 'package:ardi_studio/ui/core/theme/ardi_typography.dart';
 import 'package:ardi_studio/ui/features/library/view_models/takes_library_view_model.dart';
 import 'package:ardi_studio/ui/features/preview_export/view_models/export_view_model.dart';
 import 'package:ardi_studio/ui/features/studio/view_models/studio_view_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 void main() {
   setUpAll(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
+    ArdiTypography.useSystemFallbackFonts = true;
   });
 
   testWidgets('ArdiStudioApp boots cleanly to Recording Studio', (tester) async {
