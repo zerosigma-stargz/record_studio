@@ -28,7 +28,7 @@ class WebcamPreviewService {
       return const [];
     }
     try {
-      _cameras = await availableCameras();
+      _cameras = await availableCameras().timeout(const Duration(seconds: 6));
       return _cameras.map((c) => c.name).toList();
     } catch (e) {
       _lastError = e.toString();
@@ -43,7 +43,7 @@ class WebcamPreviewService {
 
     try {
       if (_cameras.isEmpty) {
-        _cameras = await availableCameras();
+        _cameras = await availableCameras().timeout(const Duration(seconds: 6));
       }
       if (_cameras.isEmpty) {
         _lastError = 'Tidak ada kamera terdeteksi pada perangkat laptop.';
@@ -70,7 +70,7 @@ class WebcamPreviewService {
         ResolutionPreset.medium,
         enableAudio: false,
       );
-      await controller.initialize();
+      await controller.initialize().timeout(const Duration(seconds: 8));
       _controller = controller;
       _activeDeviceName = target.name;
       _lastError = null;

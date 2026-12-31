@@ -197,20 +197,12 @@ class StudioViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final results = await Future.wait([
-        _captureSourceService.enumerateSources(),
-        _binaryLocator.discover(),
-        _webcamService.enumerateCameraNames(),
-      ]);
-
-      final sources = results[0] as List<CaptureSource>;
-      final env = results[1] as FfmpegEnvironment;
-      final cams = results[2] as List<String>;
+      // Step 1: Enumerate Win32 displays, open windows & winmm audio first
+      // (fast, <50ms, no webcam driver contention).
+      final sources = await _captureSourceService.enumerateSources();
       final winmmAudio = _captureSourceService.enumerateAudioInputDevices();
 
       _availableSources = sources;
-      _ffmpegEnv = env;
-
       if (_availableSources.isNotEmpty) {
         final stillValid =
             _availableSources.any((s) => s.id == _deviceConfig.selectedSourceId);
@@ -222,6 +214,17 @@ class StudioViewModel extends ChangeNotifier {
       } else {
         _deviceConfig = _deviceConfig.copyWith(selectedSourceId: '');
       }
+      notifyListeners();
+
+      // Step 2: Locate FFmpeg & probe DirectShow devices BEFORE touching
+      // camera_windows Media Foundation so DirectShow and MF never race on
+      // the same Windows laptop webcam driver.
+      final env = await _binaryLocator.discover();
+      _ffmpegEnv = env;
+
+      // Step 3: Enumerate Media Foundation cameras via camera_windows
+      // strictly after DirectShow probe has exited.
+      final cams = await _webcamService.enumerateCameraNames();
 
       // Real laptop webcams from FFmpeg dshow + camera_windows
       final combinedCams = <String>{
@@ -273,7 +276,7 @@ class StudioViewModel extends ChangeNotifier {
 
       if (startWebcam &&
           _cameraConfig.enabled &&
-          _cameraDevices.isNotEmpty &&
+          cams.isNotEmpty &&
           _recordingState == StudioRecordingState.idle) {
         await _webcamService.startPreview(preferredName: _cameraConfig.deviceName);
       }

@@ -11,6 +11,17 @@ import 'ui/core/theme/ardi_colors.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Defensive Dart error boundaries so transient driver/UI exceptions never
+  // force-close the desktop studio unexpectedly.
+  FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+    debugPrint('ArdiStudio FlutterError: ${details.exceptionAsString()}');
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    debugPrint('ArdiStudio PlatformError: $error\n$stack');
+    return true;
+  };
+
   if (!kIsWeb && Platform.isWindows) {
     MediaKit.ensureInitialized();
     await windowManager.ensureInitialized();

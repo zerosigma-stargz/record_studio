@@ -224,6 +224,34 @@ class Win32CaptureSourceService {
   static int _monitorCounter = 0;
   static int _windowCounter = 0;
 
+  static DynamicLibrary? _user32Lib;
+  static _IsWindowVisibleDart? _isWindowVisibleFn;
+  static _GetWindowTextLengthWDart? _getWindowTextLengthFn;
+  static _GetWindowTextWDart? _getWindowTextFn;
+  static _GetWindowRectDart? _getWindowRectFn;
+
+  static DynamicLibrary _ensureUser32() {
+    final existing = _user32Lib;
+    if (existing != null) return existing;
+    final lib = DynamicLibrary.open('user32.dll');
+    _user32Lib = lib;
+    _isWindowVisibleFn =
+        lib.lookupFunction<_IsWindowVisibleNative, _IsWindowVisibleDart>(
+      'IsWindowVisible',
+    );
+    _getWindowTextLengthFn = lib.lookupFunction<_GetWindowTextLengthWNative,
+        _GetWindowTextLengthWDart>('GetWindowTextLengthW');
+    _getWindowTextFn =
+        lib.lookupFunction<_GetWindowTextWNative, _GetWindowTextWDart>(
+      'GetWindowTextW',
+    );
+    _getWindowRectFn =
+        lib.lookupFunction<_GetWindowRectNative, _GetWindowRectDart>(
+      'GetWindowRect',
+    );
+    return lib;
+  }
+
   static int _monitorEnumCallback(
     int hMonitor,
     int hdcMonitor,
@@ -267,25 +295,22 @@ class Win32CaptureSourceService {
     final list = _activeWindowCollector;
     if (list == null || list.length >= 24) return 0;
 
-    final user32 = DynamicLibrary.open('user32.dll');
-    final isVisible = user32
-        .lookupFunction<_IsWindowVisibleNative, _IsWindowVisibleDart>(
-          'IsWindowVisible',
-        );
+    final isVisible = _isWindowVisibleFn;
+    final getLen = _getWindowTextLengthFn;
+    final getText = _getWindowTextFn;
+    final getRect = _getWindowRectFn;
+    if (isVisible == null || getLen == null || getText == null || getRect == null) {
+      return 0;
+    }
+
     if (isVisible(hwnd) == 0) return 1;
 
-    final getLen = user32.lookupFunction<_GetWindowTextLengthWNative,
-        _GetWindowTextLengthWDart>('GetWindowTextLengthW');
     final len = getLen(hwnd);
     if (len <= 0 || len > 256) return 1;
 
     final buf = calloc<Uint16>(len + 1).cast<Utf16>();
     final rectPtr = calloc<_Rect>();
     try {
-      final getText = user32
-          .lookupFunction<_GetWindowTextWNative, _GetWindowTextWDart>(
-            'GetWindowTextW',
-          );
       getText(hwnd, buf, len + 1);
       final title = buf.toDartString().trim();
       if (title.isEmpty ||
@@ -296,10 +321,6 @@ class Win32CaptureSourceService {
         return 1;
       }
 
-      final getRect = user32
-          .lookupFunction<_GetWindowRectNative, _GetWindowRectDart>(
-            'GetWindowRect',
-          );
       if (getRect(hwnd, rectPtr) == 0) return 1;
       final width = rectPtr.ref.right - rectPtr.ref.left;
       final height = rectPtr.ref.bottom - rectPtr.ref.top;
@@ -337,7 +358,7 @@ class Win32CaptureSourceService {
 
     final results = <CaptureSource>[];
     try {
-      final user32 = DynamicLibrary.open('user32.dll');
+      final user32 = _ensureUser32();
 
       // 1. Enumerate physical monitors attached to this laptop
       final monitors = <CaptureSource>[];
@@ -483,7 +504,16 @@ class Win32CaptureSourceService {
       if (screenDc == 0) return null;
 
       final memDc = createCompatDC(screenDc);
+      if (memDc == 0) {
+        releaseDC(0, screenDc);
+        return null;
+      }
       final bmp = createCompatBmp(screenDc, srcW, srcH);
+      if (bmp == 0) {
+        deleteDC(memDc);
+        releaseDC(0, screenDc);
+        return null;
+      }
       final oldObj = selectObj(memDc, bmp);
 
       final bmi = calloc<_BitmapInfoHeader>();

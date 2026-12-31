@@ -91,7 +91,8 @@ class FfmpegBinaryLocator {
 
   Future<List<String>> _probeHardwareEncoders(String ffmpegPath) async {
     try {
-      final res = await Process.run(ffmpegPath, ['-hide_banner', '-encoders']);
+      final res = await Process.run(ffmpegPath, ['-hide_banner', '-encoders'])
+          .timeout(const Duration(seconds: 6));
       final output = '${res.stdout}\n${res.stderr}';
       const candidates = ['h264_nvenc', 'h264_qsv', 'h264_amf'];
       return candidates.where(output.contains).toList();
@@ -111,7 +112,7 @@ class FfmpegBinaryLocator {
       final res = await Process.run(
         ffmpegPath,
         ['-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'],
-      );
+      ).timeout(const Duration(seconds: 6));
       return parseDirectShowDeviceOutput('${res.stdout}\n${res.stderr}');
     } catch (_) {
       return (video: const <String>[], audio: const <String>[]);
