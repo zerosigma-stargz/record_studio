@@ -1,0 +1,216 @@
+import 'package:ardi_studio/data/services/ffmpeg_binary_locator.dart';
+import 'package:ardi_studio/data/services/ffmpeg_command_builder.dart';
+import 'package:ardi_studio/domain/models/capture_source.dart';
+import 'package:ardi_studio/domain/models/export_settings.dart';
+import 'package:ardi_studio/domain/models/studio_config.dart';
+import 'package:test/test.dart';
+
+void main() {
+  const builder = FfmpegCommandBuilder();
+
+  group('FfmpegCommandBuilder - Recording', () {
+    const primaryDisplay = CaptureSource(
+      id: 'display-primary',
+      name: 'Laptop Screen (Built-in)',
+      subtitle: 'Built-in display',
+      category: CaptureSourceCategory.display,
+      tag: 'LAPTOP 01',
+      width: 1366,
+      height: 768,
+      offsetX: 0,
+      offsetY: 0,
+      isPrimary: true,
+    );
+
+    const browserWindow = CaptureSource(
+      id: 'window-1',
+      name: 'Google Chrome',
+      subtitle: 'Single window',
+      category: CaptureSourceCategory.window,
+      tag: 'WINDOW 01',
+      width: 1280,
+      height: 720,
+      windowTitle: 'Google Chrome',
+    );
+
+    test('builds gdigrab desktop + dshow webcam + circular mask + auto-duck audio args', () {
+      final args = builder.buildRecordingSegmentArgs(
+        source: primaryDisplay,
+        deviceConfig: const DeviceLayerConfig(
+          resolutionPreset: CaptureResolutionPreset.hd720,
+        ),
+        cameraConfig: const CameraLayerConfig(
+          enabled: true,
+          deviceName: 'Integrated Webcam',
+          diameterPx: 180,
+          ringWeightPx: 3,
+          mirror: true,
+          anchor: CameraAnchor.br,
+        ),
+        soundConfig: const SoundLayerConfig(
+          enabled: true,
+          micDevice: 'Microphone (Realtek(R) Audio)',
+          micGainDb: 3,
+          systemAudioMode: SystemAudioMode.all,
+          systemAudioDevice: 'Stereo Mix (Realtek(R) Audio)',
+          systemMixLevel: 65,
+          autoDuck: true,
+        ),
+        outputPath: r'C:\temp\seg_000.mkv',
+        preferredEncoder: 'h264_nvenc',
+        cameraMaskPngPath: r'C:\temp\camera_mask.png',
+        cameraRingPngPath: r'C:\temp\camera_ring.png',
+        hasWebcamInput: true,
+        hasMicInput: true,
+        hasSystemAudioInput: true,
+      );
+
+      final joined = args.join(' ');
+      expect(joined, contains('-f gdigrab'));
+      expect(joined, contains('-i desktop'));
+      expect(joined, contains('-i video=Integrated Webcam'));
+      expect(joined, contains('-i audio=Microphone (Realtek(R) Audio)'));
+      expect(joined, contains('-i audio=Stereo Mix (Realtek(R) Audio)'));
+      expect(joined, contains('alphamerge'));
+      expect(joined, contains('hflip'));
+      expect(joined, contains('sidechaincompress'));
+      expect(joined, contains('volume=3dB'));
+      expect(joined, contains('-c:v h264_nvenc'));
+      expect(args.last, r'C:\temp\seg_000.mkv');
+    });
+
+    test('uses gdigrab title=... when capturing a specific Windows application window', () {
+      final args = builder.buildRecordingSegmentArgs(
+        source: browserWindow,
+        deviceConfig: const DeviceLayerConfig(),
+        cameraConfig: const CameraLayerConfig(enabled: false),
+        soundConfig: const SoundLayerConfig(enabled: false),
+        outputPath: r'C:\temp\win_seg.mkv',
+        preferredEncoder: 'libx264',
+        hasWebcamInput: false,
+        hasMicInput: false,
+        hasSystemAudioInput: false,
+      );
+
+      expect(args, contains('title=Google Chrome'));
+      expect(args, contains('libx264'));
+    });
+
+    test('computes Camera Circle overlay geometry cleanly for all anchors and free drag', () {
+      final tl = builder.computeCameraOverlayGeometry(
+        camera: const CameraLayerConfig(anchor: CameraAnchor.tl, diameterPx: 180),
+        canvasWidth: 1280,
+        canvasHeight: 720,
+      );
+      final br = builder.computeCameraOverlayGeometry(
+        camera: const CameraLayerConfig(anchor: CameraAnchor.br, diameterPx: 180),
+        canvasWidth: 1280,
+        canvasHeight: 720,
+      );
+      final free = builder.computeCameraOverlayGeometry(
+        camera: const CameraLayerConfig(
+          anchor: CameraAnchor.free,
+          normalizedX: 0.5,
+          normalizedY: 0.5,
+          diameterPx: 180,
+        ),
+        canvasWidth: 1280,
+        canvasHeight: 720,
+      );
+
+      expect(tl.diameter % 2, 0);
+      expect(tl.x, lessThan(br.x));
+      expect(tl.y, lessThan(br.y));
+      expect(free.x, greaterThan(tl.x));
+      expect(free.x, lessThan(br.x));
+    });
+  });
+
+  group('FfmpegCommandBuilder - Trim & Export', () {
+    test('builds MP4 fast mode export with trim, -14 LUFS, and faststart', () {
+      final args = builder.buildExportArgs(
+        inputPath: r'C:\ArdiStudio\raw\take01.mkv',
+        outputPath: r'C:\ArdiStudio\exports\take01.mp4',
+        settings: const ExportSettings(
+          title: 'Demo',
+          container: ExportContainerFormat.mp4,
+          resolution: ExportResolutionPreset.hd720,
+          normalizeLufs: true,
+          fastMode: true,
+          trimStartSeconds: 8,
+          trimEndSeconds: 68,
+        ),
+        preferredEncoder: 'h264_qsv',
+      );
+
+      final joined = args.join(' ');
+      expect(joined, contains('-ss 8'));
+      expect(joined, contains('-t 60'));
+      expect(joined, contains('loudnorm=I=-14:TP=-1.5:LRA=11'));
+      expect(joined, contains('-c:v h264_qsv'));
+      expect(joined, contains('-movflags +faststart'));
+    });
+
+    test('builds 9:16 Instagram Reels vertical framing and WebM VP8/Opus encoding', () {
+      final args = builder.buildExportArgs(
+        inputPath: 'in.mkv',
+        outputPath: 'out.webm',
+        settings: const ExportSettings(
+          title: 'Reels Clip',
+          container: ExportContainerFormat.webm,
+          resolution: ExportResolutionPreset.reels,
+          fastMode: true,
+          trimStartSeconds: 5,
+          trimEndSeconds: 35,
+        ),
+        preferredEncoder: 'libx264',
+      );
+
+      final joined = args.join(' ');
+      expect(joined, contains('720:1280'));
+      expect(joined, contains('boxblur=24:4'));
+      expect(joined, contains('-c:v libvpx'));
+      expect(joined, contains('-c:a libopus'));
+    });
+
+    test('parses FFmpeg -progress pipe:1 telemetry accurately', () {
+      const settings = ExportSettings(
+        title: 'Test',
+        trimStartSeconds: 0,
+        trimEndSeconds: 60,
+      );
+      final progress = builder.parseProgressBlock(
+        kv: {
+          'frame': '900',
+          'out_time_us': '30000000',
+          'speed': '2.0x',
+          'progress': 'continue',
+        },
+        totalFrames: 1800,
+        targetDurationSeconds: 60,
+        settings: settings,
+      );
+
+      expect(progress.status, RenderStatus.rendering);
+      expect(progress.percent, 50);
+      expect(progress.currentFrame, 900);
+      expect(progress.speedMultiplier, 2.0);
+      expect(progress.etaSeconds, 15);
+    });
+
+    test('parses Windows DirectShow device list from FFmpeg output', () {
+      const sample = '''
+[dshow @ 000001] "Integrated Webcam" (video)
+[dshow @ 000001]   Alternative name "@device_pnp_usb"
+[dshow @ 000001] "Microphone (Realtek(R) Audio)" (audio)
+[dshow @ 000001] "Stereo Mix (Realtek(R) Audio)" (audio)
+''';
+      final parsed = FfmpegBinaryLocator.parseDirectShowDeviceOutput(sample);
+      expect(parsed.video, ['Integrated Webcam']);
+      expect(
+        parsed.audio,
+        ['Microphone (Realtek(R) Audio)', 'Stereo Mix (Realtek(R) Audio)'],
+      );
+    });
+  });
+}

@@ -1,0 +1,93 @@
+# ==============================================================================
+# Sensitive files, environment variables, keys, and credentials (NEVER push)
+# ==============================================================================
+.env
+.env.*
+*.env
+*.env.local
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.cer
+*.token
+*.secret
+*.secrets
+.secrets
+secrets/
+*credentials*.json
+*credential*.json
+service-account*.json
+google-services.json
+GoogleService-Info.plist
+.mcp.json
+mcp_config.json
+.firebase/
+.firebaserc
+
+# ==============================================================================
+# All Markdown documents (including Stitch DESIGN.md, CREATIVITY.md, README.md)
+# ==============================================================================
+*.md
+*.MD
+*.markdown
+
+# ==============================================================================
+# Stitch mockups, exports, and Tailwind files (NEVER push)
+# ==============================================================================
+*.stitch
+tailwind.config.js
+tailwind.config.*
+*tailwind*
+screens/
+images/
+components/
+
+# ==============================================================================
+# Local recordings, FFmpeg binaries, and release archives
+# ==============================================================================
+ffmpeg/
+dist/
+*.mkv
+*.mp4
+*.webm
+*.wav
+library.json
+
+# ==============================================================================
+# Miscellaneous & IDE
+# ==============================================================================
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+migrate_working_dir/
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/
+
+# ==============================================================================
+# Flutter / Dart & Windows Build Artifacts
+# ==============================================================================
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+build/
+coverage/
+doc/api/
+windows/flutter/ephemeral/
+*.exe
+*.dll
+*.zip

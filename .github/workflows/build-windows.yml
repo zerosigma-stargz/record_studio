@@ -1,0 +1,119 @@
+name: Build Ardi Studio Windows Portable EXE
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-portable:
+    name: Build Windows x64 Portable ZIP (.exe + FFmpeg)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Verify Flutter toolchain
+        run: flutter --version
+
+      - name: Ensure Windows runner scaffold exists
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "windows/CMakeLists.txt")) {
+            flutter create --platforms=windows --project-name=ardi_studio --org=com.ardistudio .
+          }
+          $mainCpp = "windows/runner/main.cpp"
+          if (Test-Path $mainCpp) {
+            (Get-Content $mainCpp -Raw) -replace 'L"ardi_studio"', 'L"Ardi Studio"' | Set-Content $mainCpp -Encoding UTF8
+          }
+
+      - name: Verify no Stitch mockup files remain
+        shell: pwsh
+        run: |
+          foreach ($forbidden in @("images", "screens", "tailwind.config.js")) {
+            if (Test-Path $forbidden) {
+              throw "Unexpected Stitch mockup artifact found: $forbidden"
+            }
+          }
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: dart analyze --fatal-warnings
+
+      - name: Run unit & widget tests
+        run: flutter test -r expanded
+
+      - name: Build Windows Release (.exe)
+        run: flutter build windows --release
+
+      - name: Download & bundle portable FFmpeg (ffmpeg.exe + ffprobe.exe)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $releaseDir = "build\windows\x64\runner\Release"
+          $ffmpegTarget = Join-Path $releaseDir "ffmpeg"
+          New-Item -ItemType Directory -Path $ffmpegTarget -Force | Out-Null
+
+          $zipUrl = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+          $zipPath = Join-Path $env:RUNNER_TEMP "ffmpeg-release-essentials.zip"
+          $extractDir = Join-Path $env:RUNNER_TEMP "ffmpeg-extracted"
+
+          Write-Host "Downloading portable FFmpeg from $zipUrl ..."
+          Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+
+          $ffmpegExe = Get-ChildItem -Path $extractDir -Filter "ffmpeg.exe" -Recurse | Select-Object -First 1
+          $ffprobeExe = Get-ChildItem -Path $extractDir -Filter "ffprobe.exe" -Recurse | Select-Object -First 1
+
+          if (-not $ffmpegExe -or -not $ffprobeExe) {
+            throw "Failed to locate ffmpeg.exe or ffprobe.exe in downloaded archive."
+          }
+
+          Copy-Item $ffmpegExe.FullName -Destination (Join-Path $ffmpegTarget "ffmpeg.exe") -Force
+          Copy-Item $ffprobeExe.FullName -Destination (Join-Path $ffmpegTarget "ffprobe.exe") -Force
+          Write-Host "Bundled FFmpeg into $ffmpegTarget"
+          Get-ChildItem $ffmpegTarget
+
+      - name: Package ArdiStudio-Windows-x64-Portable.zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $releaseDir = "build\windows\x64\runner\Release"
+          $distDir = "dist"
+          New-Item -ItemType Directory -Path $distDir -Force | Out-Null
+
+          $zipOut = Join-Path $distDir "ArdiStudio-Windows-x64-Portable.zip"
+          if (Test-Path $zipOut) { Remove-Item $zipOut -Force }
+
+          Compress-Archive -Path "$releaseDir\*" -DestinationPath $zipOut -CompressionLevel Optimal
+          Write-Host "Created portable package: $zipOut"
+          Get-Item $zipOut | Format-List Name, Length
+
+      - name: Upload Portable ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArdiStudio-Windows-x64-Portable
+          path: dist/ArdiStudio-Windows-x64-Portable.zip
+          retention-days: 30
+
+      - name: Attach Portable ZIP to GitHub Release (on v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/ArdiStudio-Windows-x64-Portable.zip
+          generate_release_notes: true
