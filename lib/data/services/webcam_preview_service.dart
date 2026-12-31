@@ -15,6 +15,7 @@ class WebcamPreviewService {
   CameraController? _controller;
   String? _activeDeviceName;
   String? _lastError;
+  bool _isStarting = false;
 
   List<CameraDescription> get cameras => _cameras;
   CameraController? get controller => _controller;
@@ -37,10 +38,11 @@ class WebcamPreviewService {
   }
 
   Future<bool> startPreview({String? preferredName}) async {
-    if (!enableNativeCamera || kIsWeb || !Platform.isWindows) {
+    if (!enableNativeCamera || kIsWeb || !Platform.isWindows || _isStarting) {
       return false;
     }
 
+    _isStarting = true;
     try {
       if (_cameras.isEmpty) {
         _cameras = await availableCameras().timeout(const Duration(seconds: 6));
@@ -65,13 +67,35 @@ class WebcamPreviewService {
 
       await releasePreview();
 
-      final controller = CameraController(
-        target,
+      // Use ResolutionPreset.low first so the small circular webcam porthole
+      // stays lightweight on laptop drivers & RAM; fall back to medium if needed.
+      CameraController? initialized;
+      for (final preset in const [
+        ResolutionPreset.low,
         ResolutionPreset.medium,
-        enableAudio: false,
-      );
-      await controller.initialize().timeout(const Duration(seconds: 8));
-      _controller = controller;
+      ]) {
+        final candidate = CameraController(
+          target,
+          preset,
+          enableAudio: false,
+        );
+        try {
+          await candidate.initialize().timeout(const Duration(seconds: 6));
+          initialized = candidate;
+          break;
+        } catch (e) {
+          _lastError = e.toString();
+          try {
+            await candidate.dispose();
+          } catch (_) {}
+        }
+      }
+
+      if (initialized == null) {
+        return false;
+      }
+
+      _controller = initialized;
       _activeDeviceName = target.name;
       _lastError = null;
       return true;
@@ -79,6 +103,8 @@ class WebcamPreviewService {
       _lastError = e.toString();
       await releasePreview();
       return false;
+    } finally {
+      _isStarting = false;
     }
   }
 

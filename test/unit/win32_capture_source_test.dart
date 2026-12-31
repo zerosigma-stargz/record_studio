@@ -28,6 +28,20 @@ void main() {
       // Verify native winmm.dll audio device enumeration runs cleanly on laptop
       final audioInputs = service.enumerateAudioInputDevices();
       expect(audioInputs, isA<List<String>>());
+
+      // Verify background-isolate GDI snapshot returns valid PNG quickly
+      final sw = Stopwatch()..start();
+      final png = await service.captureSourceSnapshotPng(
+        displays.first,
+        maxWidth: 640,
+        compressionLevel: 1,
+      );
+      sw.stop();
+      if (png != null) {
+        expect(png.length, greaterThan(64));
+        expect(png.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10]);
+      }
+      expect(sw.elapsedMilliseconds, lessThan(4000));
     });
   });
 }

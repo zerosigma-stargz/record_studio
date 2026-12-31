@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
@@ -490,18 +488,15 @@ class _DraggableCameraCircle extends StatelessWidget {
                   feed,
                   if (camera.softBlur)
                     IgnorePointer(
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 1.5, sigmaY: 1.5),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: RadialGradient(
-                              colors: [
-                                Colors.transparent,
-                                ArdiColors.background.withValues(alpha: 0.28),
-                              ],
-                              stops: const [0.58, 1.0],
-                            ),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              Colors.transparent,
+                              ArdiColors.background.withValues(alpha: 0.36),
+                            ],
+                            stops: const [0.62, 1.0],
                           ),
                         ),
                       ),

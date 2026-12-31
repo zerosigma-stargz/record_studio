@@ -70,6 +70,8 @@ class StudioViewModel extends ChangeNotifier {
 
   final Map<String, Uint8List> _sourcePreviews = {};
   bool _isScanningDevices = false;
+  bool _isRefreshingPreview = false;
+  bool _disposed = false;
   String? _scanFeedback;
 
   StudioRecordingState _recordingState = StudioRecordingState.idle;
@@ -183,7 +185,7 @@ class StudioViewModel extends ChangeNotifier {
     if (enableLivePreviewPolling && !kIsWeb && Platform.isWindows) {
       _previewPollTimer?.cancel();
       _previewPollTimer = Timer.periodic(
-        const Duration(milliseconds: 800),
+        const Duration(milliseconds: 1800),
         (_) => unawaited(_refreshActiveScreenPreview()),
       );
     }
@@ -192,15 +194,18 @@ class StudioViewModel extends ChangeNotifier {
   /// Scans strictly real Windows displays, open windows, webcams, and microphones
   /// attached to this laptop.
   Future<void> rescanDevices({bool startWebcam = false}) async {
+    if (_isScanningDevices || _disposed) return;
     _isScanningDevices = true;
     _scanFeedback = 'Memindai layar, jendela, webcam, dan audio perangkat laptop...';
-    notifyListeners();
+    _safeNotify();
 
+    List<String> mfCams = const [];
     try {
       // Step 1: Enumerate Win32 displays, open windows & winmm audio first
-      // (fast, <50ms, no webcam driver contention).
+      // (runs off UI thread via Isolate.run, zero webcam driver contention).
       final sources = await _captureSourceService.enumerateSources();
       final winmmAudio = _captureSourceService.enumerateAudioInputDevices();
+      if (_disposed) return;
 
       _availableSources = sources;
       if (_availableSources.isNotEmpty) {
@@ -214,22 +219,24 @@ class StudioViewModel extends ChangeNotifier {
       } else {
         _deviceConfig = _deviceConfig.copyWith(selectedSourceId: '');
       }
-      notifyListeners();
+      _safeNotify();
 
       // Step 2: Locate FFmpeg & probe DirectShow devices BEFORE touching
       // camera_windows Media Foundation so DirectShow and MF never race on
       // the same Windows laptop webcam driver.
       final env = await _binaryLocator.discover();
+      if (_disposed) return;
       _ffmpegEnv = env;
 
       // Step 3: Enumerate Media Foundation cameras via camera_windows
       // strictly after DirectShow probe has exited.
-      final cams = await _webcamService.enumerateCameraNames();
+      mfCams = await _webcamService.enumerateCameraNames();
+      if (_disposed) return;
 
       // Real laptop webcams from FFmpeg dshow + camera_windows
       final combinedCams = <String>{
         ...env.videoDevices,
-        ...cams,
+        ...mfCams,
       }.where((e) => e.trim().isNotEmpty).toList();
       _cameraDevices = combinedCams;
       if (_cameraDevices.isNotEmpty) {
@@ -274,15 +281,6 @@ class StudioViewModel extends ChangeNotifier {
         );
       }
 
-      if (startWebcam &&
-          _cameraConfig.enabled &&
-          cams.isNotEmpty &&
-          _recordingState == StudioRecordingState.idle) {
-        await _webcamService.startPreview(preferredName: _cameraConfig.deviceName);
-      }
-
-      await _refreshActiveScreenPreview();
-
       final encoderNote = env.isAvailable
           ? 'FFmpeg siap (${env.preferredH264Encoder})'
           : 'FFmpeg belum ditemukan di sistem';
@@ -292,23 +290,54 @@ class StudioViewModel extends ChangeNotifier {
       _scanFeedback = 'Gagal memindai perangkat laptop: $e';
     } finally {
       _isScanningDevices = false;
-      notifyListeners();
+      _safeNotify();
+    }
+
+    // Step 4: Start screen preview (background isolate) & webcam preview AFTER
+    // marking scan complete so the UI stays 100% responsive immediately.
+    if (!_disposed) {
+      unawaited(_refreshActiveScreenPreview());
+      if (startWebcam &&
+          _cameraConfig.enabled &&
+          mfCams.isNotEmpty &&
+          _recordingState == StudioRecordingState.idle) {
+        unawaited(
+          _webcamService
+              .startPreview(preferredName: _cameraConfig.deviceName)
+              .then((_) => _safeNotify()),
+        );
+      }
     }
   }
 
   Future<void> _refreshActiveScreenPreview() async {
     final src = activeSource;
-    if (src == null ||
+    if (_disposed ||
+        _isRefreshingPreview ||
+        _isScanningDevices ||
+        src == null ||
         _recordingState != StudioRecordingState.idle ||
         !_deviceConfig.enabled) {
       return;
     }
-    final bytes = await _captureSourceService.captureSourceSnapshotPng(
-      src,
-      maxWidth: 800,
-    );
-    if (bytes != null) {
-      _sourcePreviews[src.id] = bytes;
+    _isRefreshingPreview = true;
+    try {
+      final bytes = await _captureSourceService.captureSourceSnapshotPng(
+        src,
+        maxWidth: 640,
+        compressionLevel: 1,
+      );
+      if (bytes != null && !_disposed) {
+        _sourcePreviews[src.id] = bytes;
+        _safeNotify();
+      }
+    } finally {
+      _isRefreshingPreview = false;
+    }
+  }
+
+  void _safeNotify() {
+    if (!_disposed) {
       notifyListeners();
     }
   }
@@ -330,10 +359,10 @@ class StudioViewModel extends ChangeNotifier {
       unawaited(
         _webcamService
             .startPreview(preferredName: _cameraConfig.deviceName)
-            .then((_) => notifyListeners()),
+            .then((_) => _safeNotify()),
       );
     } else if (!enabled) {
-      unawaited(_webcamService.releasePreview().then((_) => notifyListeners()));
+      unawaited(_webcamService.releasePreview().then((_) => _safeNotify()));
     }
   }
 
@@ -344,7 +373,7 @@ class StudioViewModel extends ChangeNotifier {
       unawaited(
         _webcamService
             .startPreview(preferredName: deviceName)
-            .then((_) => notifyListeners()),
+            .then((_) => _safeNotify()),
       );
     }
   }
@@ -553,7 +582,7 @@ class StudioViewModel extends ChangeNotifier {
 
     Future<void>.delayed(const Duration(milliseconds: 1200), () {
       _shotSavedFeedback = false;
-      notifyListeners();
+      _safeNotify();
     });
   }
 
@@ -761,7 +790,7 @@ class StudioViewModel extends ChangeNotifier {
       unawaited(
         _webcamService
             .startPreview(preferredName: _cameraConfig.deviceName)
-            .then((_) => notifyListeners()),
+            .then((_) => _safeNotify()),
       );
     }
 
@@ -783,6 +812,7 @@ class StudioViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _countdownTimer?.cancel();
     _recordingTimer?.cancel();
     _previewPollTimer?.cancel();

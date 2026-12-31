@@ -1,5 +1,6 @@
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -350,12 +351,22 @@ class Win32CaptureSourceService {
   }
 
   /// Enumerates ONLY real connected Windows displays and visible open windows
-  /// from the host laptop (zero hardcoded dummy sources).
+  /// from the host laptop (zero hardcoded dummy sources) on a background isolate
+  /// so the Flutter UI thread is never blocked.
   Future<List<CaptureSource>> enumerateSources() async {
     if (!enableNativeCalls || !Platform.isWindows) {
       return const [];
     }
 
+    try {
+      return await Isolate.run(_enumerateSourcesSync)
+          .timeout(const Duration(seconds: 5), onTimeout: () => const []);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static List<CaptureSource> _enumerateSourcesSync() {
     final results = <CaptureSource>[];
     try {
       final user32 = _ensureUser32();
@@ -463,13 +474,47 @@ class Win32CaptureSourceService {
   }
 
   /// Captures a live PNG screenshot of the selected laptop monitor or window
-  /// using Win32 GDI (`BitBlt` + `GetDIBits`). Returns null if unavailable.
+  /// using Win32 GDI (`BitBlt` + `GetDIBits`) on a **background isolate** so
+  /// pixel copying and PNG encoding NEVER block or freeze the Flutter UI thread.
   Future<Uint8List?> captureSourceSnapshotPng(
     CaptureSource source, {
-    int maxWidth = 960,
+    int maxWidth = 640,
+    int compressionLevel = 1,
   }) async {
     if (!enableNativeCalls || !Platform.isWindows) return null;
 
+    final srcW = source.width.clamp(64, 3840);
+    final srcH = source.height.clamp(64, 2160);
+    final offsetX = source.offsetX;
+    final offsetY = source.offsetY;
+    final encoder = _pngEncoder;
+
+    try {
+      return await Isolate.run(
+        () => _captureGdiPngSync(
+          srcW: srcW,
+          srcH: srcH,
+          offsetX: offsetX,
+          offsetY: offsetY,
+          maxWidth: maxWidth,
+          compressionLevel: compressionLevel,
+          pngEncoder: encoder,
+        ),
+      ).timeout(const Duration(seconds: 4), onTimeout: () => null);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Uint8List? _captureGdiPngSync({
+    required int srcW,
+    required int srcH,
+    required int offsetX,
+    required int offsetY,
+    required int maxWidth,
+    required int compressionLevel,
+    required OverlayAssetGenerator pngEncoder,
+  }) {
     try {
       final user32 = DynamicLibrary.open('user32.dll');
       final gdi32 = DynamicLibrary.open('gdi32.dll');
@@ -496,9 +541,6 @@ class Win32CaptureSourceService {
           gdi32.lookupFunction<_BitBltNative, _BitBltDart>('BitBlt');
       final getDIBits =
           gdi32.lookupFunction<_GetDIBitsNative, _GetDIBitsDart>('GetDIBits');
-
-      final srcW = source.width.clamp(64, 3840);
-      final srcH = source.height.clamp(64, 2160);
 
       final screenDc = getDC(0);
       if (screenDc == 0) return null;
@@ -527,8 +569,8 @@ class Win32CaptureSourceService {
           srcW,
           srcH,
           screenDc,
-          source.offsetX,
-          source.offsetY,
+          offsetX,
+          offsetY,
           _srccopy,
         );
         if (bltOk == 0) return null;
@@ -557,6 +599,7 @@ class Win32CaptureSourceService {
         final step = srcW > maxWidth ? (srcW / maxWidth).ceil() : 1;
         final outW = (srcW / step).floor();
         final outH = (srcH / step).floor();
+        if (outW <= 0 || outH <= 0) return null;
         final rgba = Uint8List(outW * outH * 4);
 
         for (var y = 0; y < outH; y++) {
@@ -572,7 +615,12 @@ class Win32CaptureSourceService {
           }
         }
 
-        return _pngEncoder.encodeRgbaPng(width: outW, height: outH, rgba: rgba);
+        return pngEncoder.encodeRgbaPng(
+          width: outW,
+          height: outH,
+          rgba: rgba,
+          compressionLevel: compressionLevel,
+        );
       } finally {
         calloc.free(bmi);
         calloc.free(bgraPtr);

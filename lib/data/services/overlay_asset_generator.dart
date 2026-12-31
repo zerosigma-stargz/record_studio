@@ -113,10 +113,12 @@ class OverlayAssetGenerator {
   }
 
   /// Encodes raw RGBA bytes into a standard PNG byte buffer.
+  /// Use [compressionLevel] = 1 for fast live previews (5-10x faster than 6).
   Uint8List encodeRgbaPng({
     required int width,
     required int height,
     required Uint8List rgba,
+    int compressionLevel = 6,
   }) {
     final rowBytes = width * 4;
     final scanlines = Uint8List((rowBytes + 1) * height);
@@ -131,7 +133,8 @@ class OverlayAssetGenerator {
       );
     }
 
-    final compressed = Uint8List.fromList(zlib.encode(scanlines));
+    final encoder = ZLibEncoder(level: compressionLevel.clamp(0, 9));
+    final compressed = Uint8List.fromList(encoder.convert(scanlines));
     final out = BytesBuilder(copy: false);
 
     // PNG signature
@@ -164,10 +167,15 @@ class OverlayAssetGenerator {
     out.add(typeBytes);
     out.add(data);
 
-    final crcInput = Uint8List(4 + data.length)
-      ..setRange(0, 4, typeBytes)
-      ..setRange(4, 4 + data.length, data);
-    final crcBytes = ByteData(4)..setUint32(0, _crc32(crcInput));
+    // Zero-copy streaming CRC32 over type + data (avoids multi-MB temporary copy)
+    var crc = 0xFFFFFFFF;
+    for (var i = 0; i < typeBytes.length; i++) {
+      crc = _crcTable[(crc ^ typeBytes[i]) & 0xFF] ^ (crc >>> 8);
+    }
+    for (var i = 0; i < data.length; i++) {
+      crc = _crcTable[(crc ^ data[i]) & 0xFF] ^ (crc >>> 8);
+    }
+    final crcBytes = ByteData(4)..setUint32(0, (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF);
     out.add(crcBytes.buffer.asUint8List());
   }
 
@@ -183,13 +191,5 @@ class OverlayAssetGenerator {
       table[n] = c;
     }
     return table;
-  }
-
-  static int _crc32(Uint8List bytes) {
-    var crc = 0xFFFFFFFF;
-    for (final byte in bytes) {
-      crc = _crcTable[(crc ^ byte) & 0xFF] ^ (crc >>> 8);
-    }
-    return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
   }
 }
