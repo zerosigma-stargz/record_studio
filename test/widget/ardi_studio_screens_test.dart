@@ -17,25 +17,19 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late Directory tempRoot;
+  late TakesRepository repo;
+  late StudioViewModel studioVm;
+  late ExportViewModel exportVm;
+  late TakesLibraryViewModel libraryVm;
+
   setUpAll(() {
     ArdiTypography.useSystemFallbackFonts = true;
   });
 
-  testWidgets('navigates all 4 Ardi Studio screens with DESIGN.md fidelity and zero overflows',
-      (tester) async {
-    tester.view.physicalSize = const Size(1440, 960);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final tempRoot = await Directory.systemTemp.createTemp('ardi_widget_test_');
-    addTearDown(() async {
-      if (await tempRoot.exists()) {
-        await tempRoot.delete(recursive: true);
-      }
-    });
-
-    final repo = TakesRepository(rootDirectoryOverride: tempRoot);
+  setUp(() async {
+    tempRoot = Directory.systemTemp.createTempSync('ardi_widget_test_');
+    repo = TakesRepository(rootDirectoryOverride: tempRoot);
     await repo.addTake(
       TakeRecord(
         id: 'take-demo-1',
@@ -52,7 +46,7 @@ void main() {
       ),
     );
 
-    final studioVm = StudioViewModel(
+    studioVm = StudioViewModel(
       takesRepository: repo,
       captureSourceService: Win32CaptureSourceService(enableNativeCalls: false),
       webcamService: WebcamPreviewService(enableNativeCamera: false),
@@ -60,19 +54,30 @@ void main() {
       enableWindowMinimize: false,
       enableLivePreviewPolling: false,
     );
-    final exportVm = ExportViewModel(
+    exportVm = ExportViewModel(
       takesRepository: repo,
       enableMediaKit: false,
     );
-    final libraryVm = TakesLibraryViewModel(repository: repo);
+    libraryVm = TakesLibraryViewModel(repository: repo);
     await libraryVm.load();
     await exportVm.loadTake(libraryVm.allTakes.first);
+  });
 
-    addTearDown(() {
-      studioVm.dispose();
-      exportVm.dispose();
-      libraryVm.dispose();
-    });
+  tearDown(() {
+    studioVm.dispose();
+    exportVm.dispose();
+    libraryVm.dispose();
+    if (tempRoot.existsSync()) {
+      tempRoot.deleteSync(recursive: true);
+    }
+  });
+
+  testWidgets('navigates all 4 Ardi Studio screens with DESIGN.md fidelity and zero overflows',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
       ArdiStudioApp(

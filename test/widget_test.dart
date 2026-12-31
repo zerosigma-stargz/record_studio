@@ -13,23 +13,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  late Directory tempRoot;
+  late TakesRepository repo;
+  late StudioViewModel studioVm;
+  late ExportViewModel exportVm;
+  late TakesLibraryViewModel libVm;
+
   setUpAll(() {
     ArdiTypography.useSystemFallbackFonts = true;
   });
 
-  testWidgets('ArdiStudioApp boots cleanly to Recording Studio', (tester) async {
-    tester.view.physicalSize = const Size(1440, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final tmp = await Directory.systemTemp.createTemp('ardi_smoke_test_');
-    addTearDown(() async {
-      if (await tmp.exists()) await tmp.delete(recursive: true);
-    });
-
-    final repo = TakesRepository(rootDirectoryOverride: tmp);
-    final studioVm = StudioViewModel(
+  setUp(() async {
+    tempRoot = Directory.systemTemp.createTempSync('ardi_smoke_test_');
+    repo = TakesRepository(rootDirectoryOverride: tempRoot);
+    studioVm = StudioViewModel(
       takesRepository: repo,
       captureSourceService: Win32CaptureSourceService(enableNativeCalls: false),
       webcamService: WebcamPreviewService(enableNativeCamera: false),
@@ -37,13 +34,24 @@ void main() {
       enableWindowMinimize: false,
       enableLivePreviewPolling: false,
     );
-    final exportVm = ExportViewModel(takesRepository: repo, enableMediaKit: false);
-    final libVm = TakesLibraryViewModel(repository: repo);
-    addTearDown(() {
-      studioVm.dispose();
-      exportVm.dispose();
-      libVm.dispose();
-    });
+    exportVm = ExportViewModel(takesRepository: repo, enableMediaKit: false);
+    libVm = TakesLibraryViewModel(repository: repo);
+  });
+
+  tearDown(() {
+    studioVm.dispose();
+    exportVm.dispose();
+    libVm.dispose();
+    if (tempRoot.existsSync()) {
+      tempRoot.deleteSync(recursive: true);
+    }
+  });
+
+  testWidgets('ArdiStudioApp boots cleanly to Recording Studio', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
       ArdiStudioApp(

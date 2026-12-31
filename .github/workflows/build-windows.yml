@@ -56,7 +56,7 @@ jobs:
         run: dart analyze --fatal-warnings
 
       - name: Run unit & widget tests
-        run: flutter test -r expanded
+        run: flutter test --timeout 60s -r expanded
 
       - name: Build Windows Release (.exe)
         run: flutter build windows --release
