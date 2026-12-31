@@ -113,6 +113,21 @@ void main() {
     expect(vm.playbackSpeed, 2.0);
     await vm.cyclePlaybackSpeed();
     expect(vm.playbackSpeed, 1.0);
+
+    // Flexible timeline scrubbing & Set In / Set Out at playhead
+    expect(vm.loopTrimOnly, isFalse);
+    await vm.seekToMs(25000);
+    expect(vm.playbackSeconds, 25);
+    vm.setTrimInAtPlayhead();
+    expect(vm.settings.trimStartSeconds, 25);
+
+    await vm.stepBySeconds(15);
+    expect(vm.playbackSeconds, 40);
+    vm.setTrimOutAtPlayhead();
+    expect(vm.settings.trimEndSeconds, 40);
+
+    vm.toggleLoopTrimOnly();
+    expect(vm.loopTrimOnly, isTrue);
   });
 
   test('TakesLibraryViewModel filters, searches, stars, renames, and confirms delete', () async {

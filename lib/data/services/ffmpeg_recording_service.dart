@@ -46,6 +46,7 @@ class FfmpegRecordingService {
   final List<String> _segmentPaths = [];
   Directory? _sessionTempDir;
   String? _ffmpegPath;
+  String? _ffprobePath;
   String _preferredEncoder = 'libx264';
   CaptureSource? _activeSource;
   DeviceLayerConfig? _activeDeviceConfig;
@@ -79,6 +80,7 @@ class FfmpegRecordingService {
     }
 
     _ffmpegPath = environment.ffmpegPath!;
+    _ffprobePath = environment.ffprobePath;
     _preferredEncoder = environment.preferredH264Encoder;
     _activeSource = source;
     _activeDeviceConfig = deviceConfig;
@@ -227,17 +229,41 @@ class FfmpegRecordingService {
 
     final finalFile = File(finalVideoPath);
     final sizeBytes = await finalFile.exists() ? await finalFile.length() : 0;
+    final probedDuration = await _probeDurationSeconds(finalVideoPath);
     _segmentPaths.clear();
 
     return CompletedRecordingResult(
       rawVideoPath: finalVideoPath,
       thumbnailPath: thumbPath,
-      durationSeconds: elapsedSeconds.clamp(1, 86400),
+      durationSeconds: (probedDuration ?? elapsedSeconds).clamp(1, 86400),
       fileSizeBytes: sizeBytes,
       width: preset.width,
       height: preset.height,
       fps: preset.fps,
     );
+  }
+
+  Future<int?> _probeDurationSeconds(String videoPath) async {
+    final ffprobe = _ffprobePath;
+    if (ffprobe == null || ffprobe.isEmpty) return null;
+    try {
+      final res = await Process.run(ffprobe, [
+        '-v',
+        'error',
+        '-show_entries',
+        'format=duration',
+        '-of',
+        'default=noprint_wrappers=1:nokey=1',
+        videoPath,
+      ]).timeout(const Duration(seconds: 4));
+      if (res.exitCode == 0) {
+        final parsed = double.tryParse(res.stdout.toString().trim());
+        if (parsed != null && parsed > 0) {
+          return parsed.round().clamp(1, 86400);
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<void> _startNextSegment() async {

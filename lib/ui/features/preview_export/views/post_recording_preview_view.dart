@@ -34,6 +34,7 @@ class PostRecordingPreviewView extends StatefulWidget {
 
 class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
   late final TextEditingController _titleController;
+  final FocusNode _shortcutFocusNode = FocusNode();
   String? _lastSyncedTakeId;
   bool _copiedPathFeedback = false;
 
@@ -49,6 +50,7 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
   @override
   void dispose() {
     _titleController.dispose();
+    _shortcutFocusNode.dispose();
     super.dispose();
   }
 
@@ -68,65 +70,101 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
         final progress = vm.progress;
         final rawSec = vm.rawDurationSeconds.clamp(1, 86400);
 
-        return Scaffold(
-          backgroundColor: ArdiColors.background,
-          body: Column(
-            children: [
-              const ArdiWindowTitleBar(
-                screenTitle: 'Post-Recording Preview & Export',
-              ),
-              _buildHeader(vm, settings, progress, rawSec),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: ArdiSpacing.pageMargin,
-                    vertical: ArdiSpacing.gutterXl,
+        return CallbackShortcuts(
+          bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.space): () {
+              if (!_titleFieldHasFocus()) vm.togglePlayPause();
+            },
+            const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
+              if (!_titleFieldHasFocus()) vm.stepBySeconds(-1);
+            },
+            const SingleActivator(LogicalKeyboardKey.arrowRight): () {
+              if (!_titleFieldHasFocus()) vm.stepBySeconds(1);
+            },
+            const SingleActivator(LogicalKeyboardKey.arrowLeft, shift: true): () {
+              if (!_titleFieldHasFocus()) vm.stepBySeconds(-5);
+            },
+            const SingleActivator(LogicalKeyboardKey.arrowRight, shift: true): () {
+              if (!_titleFieldHasFocus()) vm.stepBySeconds(5);
+            },
+            const SingleActivator(LogicalKeyboardKey.keyI): () {
+              if (!_titleFieldHasFocus()) vm.setTrimInAtPlayhead();
+            },
+            const SingleActivator(LogicalKeyboardKey.keyO): () {
+              if (!_titleFieldHasFocus()) vm.setTrimOutAtPlayhead();
+            },
+          },
+          child: Focus(
+            focusNode: _shortcutFocusNode,
+            autofocus: true,
+            child: Scaffold(
+              backgroundColor: ArdiColors.background,
+              body: Column(
+                children: [
+                  const ArdiWindowTitleBar(
+                    screenTitle: 'Post-Recording Preview & Export',
                   ),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1360),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final isWide = constraints.maxWidth >= 980;
-                          final left = _buildPlaybackAndTrimCard(
-                            vm,
-                            settings,
-                            rawSec,
-                          );
-                          final right = _buildExportSettingsCard(
-                            vm,
-                            settings,
-                            progress,
-                          );
+                  _buildHeader(vm, settings, progress, rawSec),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: ArdiSpacing.pageMargin,
+                        vertical: ArdiSpacing.gutterXl,
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1360),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final isWide = constraints.maxWidth >= 980;
+                              final left = _buildPlaybackAndTrimCard(
+                                vm,
+                                settings,
+                                rawSec,
+                              );
+                              final right = _buildExportSettingsCard(
+                                vm,
+                                settings,
+                                progress,
+                              );
 
-                          if (isWide) {
-                            return Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(flex: 8, child: left),
-                                const SizedBox(width: ArdiSpacing.gutterXl),
-                                Expanded(flex: 4, child: right),
-                              ],
-                            );
-                          }
-                          return Column(
-                            children: [
-                              left,
-                              const SizedBox(height: ArdiSpacing.gutterXl),
-                              right,
-                            ],
-                          );
-                        },
+                              if (isWide) {
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(flex: 8, child: left),
+                                    const SizedBox(width: ArdiSpacing.gutterXl),
+                                    Expanded(flex: 4, child: right),
+                                  ],
+                                );
+                              }
+                              return Column(
+                                children: [
+                                  left,
+                                  const SizedBox(height: ArdiSpacing.gutterXl),
+                                  right,
+                                ],
+                              );
+                            },
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         );
       },
     );
+  }
+
+  bool _titleFieldHasFocus() {
+    final focused = FocusManager.instance.primaryFocus;
+    return focused != null &&
+        focused != _shortcutFocusNode &&
+        focused.context?.widget is EditableText;
   }
 
   Widget _buildHeader(
@@ -308,11 +346,12 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
     final takeCode = vm.currentTake?.takeCode ?? 'TAKE 01';
     final stageBadge = '$takeCode · ${settings.resolution.badgeSuffix}';
     final playheadText =
-        '${formatMmSs(vm.playbackSeconds)} / ${formatMmSs(settings.trimmedDurationSeconds)}';
+        '${_formatMmSsTenth(vm.playbackMs)} / ${_formatMmSsTenth(vm.totalDurationMs)}';
 
-    final leftFrac = (settings.trimStartSeconds / rawSec).clamp(0.0, 0.92);
+    final leftFrac = (settings.trimStartSeconds / rawSec).clamp(0.0, 0.94);
     final widthFrac =
-        (settings.trimmedDurationSeconds / rawSec).clamp(0.08, 1.0 - leftFrac);
+        (settings.trimmedDurationSeconds / rawSec).clamp(0.04, 1.0 - leftFrac);
+    final playheadFrac = vm.playheadFraction;
 
     Widget stageContent;
     if (vm.hasLoadedMedia && vm.videoController != null) {
@@ -363,36 +402,61 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
       );
     }
 
-    final stageFrame = Container(
-      decoration: BoxDecoration(
-        color: ArdiColors.surfaceContainerLowest,
-        borderRadius: ArdiRadius.mdBorder,
-        border: Border.all(color: ArdiColors.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          stageContent,
-          Positioned(
-            top: ArdiSpacing.gutterSm,
-            left: ArdiSpacing.gutterSm,
-            child: ArdiStatusBadge(
-              label: stageBadge,
-              backgroundColor:
-                  ArdiColors.surfaceContainerLowest.withValues(alpha: 0.90),
-            ),
+    final stageFrame = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: vm.togglePlayPause,
+        child: Container(
+          decoration: BoxDecoration(
+            color: ArdiColors.surfaceContainerLowest,
+            borderRadius: ArdiRadius.mdBorder,
+            border: Border.all(color: ArdiColors.outlineVariant),
           ),
-          Positioned(
-            bottom: ArdiSpacing.gutterXs,
-            right: ArdiSpacing.gutterXs,
-            child: ArdiStatusBadge(
-              label: playheadText,
-              backgroundColor:
-                  ArdiColors.surfaceContainerLowest.withValues(alpha: 0.90),
-            ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              stageContent,
+              // Subtle center play icon badge when paused so clicking canvas feels intuitive
+              if (!vm.isPlaying && vm.currentTake != null)
+                Center(
+                  child: Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: ArdiColors.surfaceContainerLowest.withValues(alpha: 0.78),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: ArdiColors.primary, width: 1.5),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.play_arrow_rounded,
+                      size: 32,
+                      color: ArdiColors.primary,
+                    ),
+                  ),
+                ),
+              Positioned(
+                top: ArdiSpacing.gutterSm,
+                left: ArdiSpacing.gutterSm,
+                child: ArdiStatusBadge(
+                  label: stageBadge,
+                  backgroundColor:
+                      ArdiColors.surfaceContainerLowest.withValues(alpha: 0.90),
+                ),
+              ),
+              Positioned(
+                bottom: ArdiSpacing.gutterXs,
+                right: ArdiSpacing.gutterXs,
+                child: ArdiStatusBadge(
+                  label: playheadText,
+                  backgroundColor:
+                      ArdiColors.surfaceContainerLowest.withValues(alpha: 0.90),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
 
@@ -410,9 +474,18 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
                   )
                 : AspectRatio(aspectRatio: 16 / 9, child: stageFrame),
           ),
-          const SizedBox(height: ArdiSpacing.gutterLg),
 
-          // Transport Playback Bar
+          if (vm.playbackError != null) ...[
+            const SizedBox(height: ArdiSpacing.gutterSm),
+            Text(
+              vm.playbackError!,
+              style: ArdiTypography.bodySm(color: ArdiColors.error),
+            ),
+          ],
+
+          const SizedBox(height: ArdiSpacing.gutterMd),
+
+          // Primary Flexible Transport Playback Bar
           Container(
             padding: const EdgeInsets.only(bottom: ArdiSpacing.gutterMd),
             decoration: const BoxDecoration(
@@ -420,34 +493,128 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
                 bottom: BorderSide(color: ArdiColors.outlineVariant),
               ),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: ArdiSpacing.gutterSm,
+                  runSpacing: ArdiSpacing.gutterSm,
                   children: [
-                    ArdiPillButton(
-                      label: vm.isPlaying ? 'Pause Preview' : 'Play Preview',
-                      icon: vm.isPlaying ? Icons.pause : Icons.play_arrow,
-                      variant: ArdiButtonVariant.primary,
-                      compact: true,
-                      onPressed: vm.togglePlayPause,
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ArdiIconButton(
+                          icon: Icons.skip_previous_rounded,
+                          tooltip: 'Ke Awal (00:00)',
+                          size: 32,
+                          onPressed: vm.jumpToStart,
+                        ),
+                        ArdiPillButton(
+                          label: '-5s',
+                          compact: true,
+                          onPressed: () => vm.stepBySeconds(-5),
+                        ),
+                        ArdiPillButton(
+                          label: '-1s',
+                          compact: true,
+                          onPressed: () => vm.stepBySeconds(-1),
+                        ),
+                        ArdiPillButton(
+                          label: vm.isPlaying ? 'Pause' : 'Play Preview',
+                          icon: vm.isPlaying ? Icons.pause : Icons.play_arrow,
+                          variant: ArdiButtonVariant.primary,
+                          compact: true,
+                          onPressed: vm.togglePlayPause,
+                        ),
+                        ArdiPillButton(
+                          label: '+1s',
+                          compact: true,
+                          onPressed: () => vm.stepBySeconds(1),
+                        ),
+                        ArdiPillButton(
+                          label: '+5s',
+                          compact: true,
+                          onPressed: () => vm.stepBySeconds(5),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(playheadText, style: ArdiTypography.monoSm()),
+                      ],
                     ),
-                    const SizedBox(width: ArdiSpacing.gutterMd),
-                    Text(playheadText, style: ArdiTypography.monoSm()),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ArdiPillButton(
+                          label: '${vm.playbackSpeed.toStringAsFixed(1)}×',
+                          compact: true,
+                          onPressed: vm.cyclePlaybackSpeed,
+                        ),
+                        const SizedBox(width: ArdiSpacing.gutterSm),
+                        ArdiIconButton(
+                          icon: vm.isMuted ? Icons.volume_off : Icons.volume_up,
+                          tooltip: 'Toggle preview audio',
+                          size: 32,
+                          onPressed: vm.toggleMute,
+                        ),
+                      ],
+                    ),
                   ],
                 ),
-                Row(
+                const SizedBox(height: ArdiSpacing.gutterSm),
+
+                // Scene-Cut Action Strip (Set In / Set Out at Playhead + Loop Trim)
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: ArdiSpacing.gutterSm,
+                  runSpacing: ArdiSpacing.gutterSm,
                   children: [
-                    ArdiPillButton(
-                      label: '${vm.playbackSpeed.toStringAsFixed(1)}×',
-                      compact: true,
-                      onPressed: vm.cyclePlaybackSpeed,
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        ArdiPillButton(
+                          label: 'Set In di Playhead (I)',
+                          icon: Icons.first_page,
+                          iconColor: ArdiColors.primary,
+                          compact: true,
+                          onPressed: vm.setTrimInAtPlayhead,
+                        ),
+                        ArdiPillButton(
+                          label: 'Set Out di Playhead (O)',
+                          icon: Icons.last_page,
+                          iconColor: ArdiColors.primary,
+                          compact: true,
+                          onPressed: vm.setTrimOutAtPlayhead,
+                        ),
+                        ArdiPillButton(
+                          label: 'Ke Trim In',
+                          icon: Icons.start,
+                          compact: true,
+                          onPressed: vm.jumpToTrimIn,
+                        ),
+                        ArdiPillButton(
+                          label: vm.loopTrimOnly
+                              ? 'Mode: Preview Trim'
+                              : 'Mode: Jelajah Penuh',
+                          icon: vm.loopTrimOnly ? Icons.repeat_one : Icons.explore,
+                          variant: vm.loopTrimOnly
+                              ? ArdiButtonVariant.primaryTinted
+                              : ArdiButtonVariant.secondary,
+                          compact: true,
+                          onPressed: vm.toggleLoopTrimOnly,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: ArdiSpacing.gutterSm),
-                    ArdiIconButton(
-                      icon: vm.isMuted ? Icons.volume_off : Icons.volume_up,
-                      tooltip: 'Toggle preview audio',
-                      onPressed: vm.toggleMute,
+                    Text(
+                      'Spasi: Play/Pause · ←/→: ±1s · I/O: Cut',
+                      style: ArdiTypography.monoSm(
+                        color: ArdiColors.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -461,48 +628,29 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('Quick Trim Range', style: ArdiTypography.labelLg()),
-              Text(
-                '${formatMmSs(settings.trimStartSeconds)} — '
-                '${formatMmSs(settings.trimEndSeconds)} '
-                '(${formatMmSs(settings.trimmedDurationSeconds)})',
-                style: ArdiTypography.monoSm(color: ArdiColors.primary),
+              Flexible(
+                child: Text(
+                  '${formatMmSs(settings.trimStartSeconds)} — '
+                  '${formatMmSs(settings.trimEndSeconds)} '
+                  '(${formatMmSs(settings.trimmedDurationSeconds)})',
+                  style: ArdiTypography.monoSm(color: ArdiColors.primary),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
           const SizedBox(height: ArdiSpacing.gutterSm),
 
-          // Visual Multi-Track Trim Bar (DEVICE / CAMERA / AUDIO)
-          Container(
-            padding: const EdgeInsets.all(ArdiSpacing.gutterMd),
-            decoration: BoxDecoration(
-              color: ArdiColors.surfaceContainerLow,
-              borderRadius: ArdiRadius.baseBorder,
-              border: Border.all(color: ArdiColors.outlineVariant),
-            ),
-            child: Column(
-              children: [
-                _TrimTrackRow(
-                  label: 'DEVICE',
-                  color: ArdiColors.tertiary,
-                  leftFraction: leftFrac,
-                  widthFraction: widthFrac,
-                ),
-                const SizedBox(height: 6),
-                _TrimTrackRow(
-                  label: 'CAMERA',
-                  color: ArdiColors.primary,
-                  leftFraction: leftFrac,
-                  widthFraction: widthFrac,
-                ),
-                const SizedBox(height: 6),
-                _TrimTrackRow(
-                  label: 'AUDIO',
-                  color: ArdiColors.success,
-                  leftFraction: leftFrac,
-                  widthFraction: widthFrac,
-                ),
-              ],
-            ),
+          // Interactive Video Scrubber Lane (Lajur Video + Filmstrip + Playhead + Multi-Track)
+          _InteractiveVideoTimelineLane(
+            totalDurationMs: vm.totalDurationMs,
+            playheadFraction: playheadFrac,
+            trimLeftFraction: leftFrac,
+            trimWidthFraction: widthFrac,
+            filmstripFrames: vm.filmstripFrames,
+            onScrubFraction: (frac) {
+              vm.seekToMs((frac * vm.totalDurationMs).round());
+            },
           ),
           const SizedBox(height: ArdiSpacing.gutterMd),
 
@@ -517,7 +665,10 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
                   min: 0,
                   max: (rawSec - 1).clamp(1, rawSec).toDouble(),
                   highlightValue: false,
-                  onChanged: (v) => vm.setTrimIn(v.round()),
+                  onChanged: (v) {
+                    vm.setTrimIn(v.round());
+                    vm.seekToMs(v.round() * 1000);
+                  },
                 ),
               ),
               const SizedBox(width: ArdiSpacing.gutterMd),
@@ -529,7 +680,10 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
                   min: 1,
                   max: rawSec.clamp(1, 86400).toDouble(),
                   highlightValue: false,
-                  onChanged: (v) => vm.setTrimOut(v.round()),
+                  onChanged: (v) {
+                    vm.setTrimOut(v.round());
+                    vm.seekToMs(v.round() * 1000);
+                  },
                 ),
               ),
             ],
@@ -537,6 +691,15 @@ class _PostRecordingPreviewViewState extends State<PostRecordingPreviewView> {
         ],
       ),
     );
+  }
+
+  String _formatMmSsTenth(int ms) {
+    final safeMs = ms < 0 ? 0 : ms;
+    final totalSec = safeMs ~/ 1000;
+    final m = (totalSec ~/ 60).toString().padLeft(2, '0');
+    final s = (totalSec % 60).toString().padLeft(2, '0');
+    final tenth = (safeMs % 1000) ~/ 100;
+    return '$m:$s.$tenth';
   }
 
   Widget _buildExportSettingsCard(
@@ -727,18 +890,234 @@ class _TelemetryPair extends StatelessWidget {
   }
 }
 
+class _InteractiveVideoTimelineLane extends StatelessWidget {
+  const _InteractiveVideoTimelineLane({
+    required this.totalDurationMs,
+    required this.playheadFraction,
+    required this.trimLeftFraction,
+    required this.trimWidthFraction,
+    required this.filmstripFrames,
+    required this.onScrubFraction,
+  });
+
+  final int totalDurationMs;
+  final double playheadFraction;
+  final double trimLeftFraction;
+  final double trimWidthFraction;
+  final List<Uint8List> filmstripFrames;
+  final ValueChanged<double> onScrubFraction;
+
+  @override
+  Widget build(BuildContext context) {
+    final totalSec = (totalDurationMs / 1000.0).ceil().clamp(1, 86400);
+    final quarterSec = (totalSec * 0.25).round();
+    final halfSec = (totalSec * 0.50).round();
+    final threeQuarterSec = (totalSec * 0.75).round();
+
+    return Container(
+      padding: const EdgeInsets.all(ArdiSpacing.gutterMd),
+      decoration: BoxDecoration(
+        color: ArdiColors.surfaceContainerLow,
+        borderRadius: ArdiRadius.baseBorder,
+        border: Border.all(color: ArdiColors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Timecode Ruler
+          Padding(
+            padding: const EdgeInsets.only(left: 76, bottom: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('00:00', style: ArdiTypography.monoSm()),
+                Text(formatMmSs(quarterSec), style: ArdiTypography.monoSm()),
+                Text(formatMmSs(halfSec), style: ArdiTypography.monoSm()),
+                Text(formatMmSs(threeQuarterSec), style: ArdiTypography.monoSm()),
+                Text(formatMmSs(totalSec), style: ArdiTypography.monoSm()),
+              ],
+            ),
+          ),
+
+          // Interactive Visual Video Filmstrip Lane (click or drag to scrub freely!)
+          Row(
+            children: [
+              SizedBox(
+                width: 76,
+                child: Text(
+                  'VIDEO',
+                  style: ArdiTypography.monoSm(color: ArdiColors.primary),
+                ),
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final totalW = constraints.maxWidth.clamp(1.0, double.infinity);
+                    final keepLeft = (trimLeftFraction * totalW).clamp(0.0, totalW);
+                    final keepWidth =
+                        (trimWidthFraction * totalW).clamp(12.0, totalW - keepLeft);
+                    final keepRight = (keepLeft + keepWidth).clamp(0.0, totalW);
+                    final needleX =
+                        (playheadFraction * totalW).clamp(0.0, totalW - 2);
+
+                    void handlePos(Offset localPos) {
+                      onScrubFraction((localPos.dx / totalW).clamp(0.0, 1.0));
+                    }
+
+                    return MouseRegion(
+                      cursor: SystemMouseCursors.resizeLeftRight,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: (d) => handlePos(d.localPosition),
+                        onHorizontalDragStart: (d) => handlePos(d.localPosition),
+                        onHorizontalDragUpdate: (d) => handlePos(d.localPosition),
+                        child: Container(
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: ArdiColors.surfaceContainerLowest,
+                            borderRadius: ArdiRadius.smBorder,
+                            border: Border.all(color: ArdiColors.outlineVariant),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              // Extracted scene filmstrip frames across the video lane
+                              if (filmstripFrames.isNotEmpty)
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: filmstripFrames
+                                      .map(
+                                        (bytes) => Expanded(
+                                          child: Image.memory(
+                                            bytes,
+                                            fit: BoxFit.cover,
+                                            gaplessPlayback: true,
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                )
+                              else
+                                Center(
+                                  child: Text(
+                                    'Klik atau geser lajur video untuk melompat ke scene mana saja',
+                                    style: ArdiTypography.bodySm(),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+
+                              // Dimmed Cut-Out Zone (before Trim In)
+                              if (keepLeft > 0)
+                                Positioned(
+                                  left: 0,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: keepLeft,
+                                  child: Container(
+                                    color: ArdiColors.background.withValues(alpha: 0.72),
+                                  ),
+                                ),
+
+                              // Dimmed Cut-Out Zone (after Trim Out)
+                              if (keepRight < totalW)
+                                Positioned(
+                                  left: keepRight,
+                                  top: 0,
+                                  bottom: 0,
+                                  right: 0,
+                                  child: Container(
+                                    color: ArdiColors.background.withValues(alpha: 0.72),
+                                  ),
+                                ),
+
+                              // Highlighted Keep Window Border [Trim In .. Trim Out]
+                              Positioned(
+                                left: keepLeft,
+                                top: 0,
+                                bottom: 0,
+                                width: keepWidth,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    border: Border.all(
+                                      color: ArdiColors.primary,
+                                      width: 2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+
+                              // Live White Playhead Needle
+                              Positioned(
+                                left: needleX,
+                                top: 0,
+                                bottom: 0,
+                                child: IgnorePointer(
+                                  child: Container(
+                                    width: 2.5,
+                                    color: ArdiColors.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _TrimTrackRow(
+            label: 'DEVICE',
+            color: ArdiColors.tertiary,
+            leftFraction: trimLeftFraction,
+            widthFraction: trimWidthFraction,
+            playheadFraction: playheadFraction,
+            onScrubFraction: onScrubFraction,
+          ),
+          const SizedBox(height: 6),
+          _TrimTrackRow(
+            label: 'CAMERA',
+            color: ArdiColors.primary,
+            leftFraction: trimLeftFraction,
+            widthFraction: trimWidthFraction,
+            playheadFraction: playheadFraction,
+            onScrubFraction: onScrubFraction,
+          ),
+          const SizedBox(height: 6),
+          _TrimTrackRow(
+            label: 'AUDIO',
+            color: ArdiColors.success,
+            leftFraction: trimLeftFraction,
+            widthFraction: trimWidthFraction,
+            playheadFraction: playheadFraction,
+            onScrubFraction: onScrubFraction,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _TrimTrackRow extends StatelessWidget {
   const _TrimTrackRow({
     required this.label,
     required this.color,
     required this.leftFraction,
     required this.widthFraction,
+    required this.playheadFraction,
+    required this.onScrubFraction,
   });
 
   final String label;
   final Color color;
   final double leftFraction;
   final double widthFraction;
+  final double playheadFraction;
+  final ValueChanged<double> onScrubFraction;
 
   @override
   Widget build(BuildContext context) {
@@ -751,31 +1130,55 @@ class _TrimTrackRow extends StatelessWidget {
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final totalW = constraints.maxWidth;
+              final totalW = constraints.maxWidth.clamp(1.0, double.infinity);
               final barLeft = (leftFraction * totalW).clamp(0.0, totalW);
               final barWidth =
                   (widthFraction * totalW).clamp(12.0, totalW - barLeft);
-              return Container(
-                height: 10,
-                decoration: BoxDecoration(
-                  color: ArdiColors.surfaceContainerHighest,
-                  borderRadius: ArdiRadius.fullBorder,
-                ),
-                child: Stack(
-                  children: [
-                    Positioned(
-                      left: barLeft,
-                      top: 0,
-                      bottom: 0,
-                      width: barWidth,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: color,
-                          borderRadius: ArdiRadius.fullBorder,
-                        ),
-                      ),
+              final needleX =
+                  (playheadFraction * totalW).clamp(0.0, totalW - 2);
+
+              return MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) =>
+                      onScrubFraction((d.localPosition.dx / totalW).clamp(0.0, 1.0)),
+                  onHorizontalDragUpdate: (d) =>
+                      onScrubFraction((d.localPosition.dx / totalW).clamp(0.0, 1.0)),
+                  child: Container(
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: ArdiColors.surfaceContainerHighest,
+                      borderRadius: ArdiRadius.fullBorder,
                     ),
-                  ],
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: barLeft,
+                          top: 1,
+                          bottom: 1,
+                          width: barWidth,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: color,
+                              borderRadius: ArdiRadius.fullBorder,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: needleX,
+                          top: 0,
+                          bottom: 0,
+                          child: IgnorePointer(
+                            child: Container(
+                              width: 2,
+                              color: ArdiColors.onSurface,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               );
             },

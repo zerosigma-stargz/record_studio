@@ -127,11 +127,11 @@ class FfmpegCommandBuilder {
 
       if (cameraMaskPngPath != null) {
         maskIdx = nextInputIndex++;
-        args.addAll(['-loop', '1', '-i', cameraMaskPngPath]);
+        args.addAll(['-i', cameraMaskPngPath]);
       }
       if (cameraRingPngPath != null && cameraConfig.ringWeightPx > 0) {
         ringIdx = nextInputIndex++;
-        args.addAll(['-loop', '1', '-i', cameraRingPngPath]);
+        args.addAll(['-i', cameraRingPngPath]);
       }
     }
 
@@ -167,9 +167,11 @@ class FfmpegCommandBuilder {
     // Build filter_complex for video & audio
     final filters = <String>[];
 
-    // Base screen scaling (letterbox/pad into exact even target dimensions)
+    // Base screen scaling with PTS reset to 0s so gdigrab (Unix epoch clock),
+    // dshow (system uptime clock), and static overlay PNGs stay in lockstep.
     filters.add(
-      '[$screenIdx:v]scale=$outW:$outH:force_original_aspect_ratio=decrease,'
+      '[$screenIdx:v]setpts=PTS-STARTPTS,fps=$fps,'
+      'scale=$outW:$outH:force_original_aspect_ratio=decrease,'
       'pad=$outW:$outH:(ow-iw)/2:(oh-ih)/2:color=#120D0B,setsar=1[base_v]',
     );
 
@@ -184,41 +186,48 @@ class FfmpegCommandBuilder {
       final d = geom.diameter;
       final flip = cameraConfig.mirror ? ',hflip' : '';
 
-      // Center-crop webcam into square D×D
+      // Center-crop webcam into square D×D with normalized PTS
       filters.add(
-        '[$camIdx:v]scale=$d:$d:force_original_aspect_ratio=increase,'
+        '[$camIdx:v]setpts=PTS-STARTPTS,fps=$fps,'
+        'scale=$d:$d:force_original_aspect_ratio=increase,'
         'crop=$d:$d$flip,format=rgba[cam_sq]',
       );
 
       if (maskIdx != null) {
+        // Loop single static mask frame inside filter graph at exact $fps
+        // so alphamerge stays synced with live webcam frames indefinitely.
         filters.add(
-          '[$maskIdx:v]scale=$d:$d,format=gray[cam_mask]',
+          '[$maskIdx:v]scale=$d:$d,format=gray,loop=-1:1:0,setpts=N/$fps/TB[cam_mask]',
         );
         filters.add('[cam_sq][cam_mask]alphamerge[cam_circle]');
       } else {
         filters.add('[cam_sq]copy[cam_circle]');
       }
 
-      filters.add(
-        '[$currentVideoLabel][cam_circle]overlay=${geom.x}:${geom.y}:shortest=1[v_with_cam]',
-      );
-      currentVideoLabel = 'v_with_cam';
-
+      // Composite ring onto small D×D camera circle FIRST (much faster than
+      // running a second full-canvas overlay pass), then single YUV420 overlay.
+      var camOverlayInput = 'cam_circle';
       if (ringIdx != null) {
         filters.add('[$ringIdx:v]scale=$d:$d,format=rgba[cam_ring]');
         filters.add(
-          '[$currentVideoLabel][cam_ring]overlay=${geom.x}:${geom.y}:shortest=1[v_with_ring]',
+          '[cam_circle][cam_ring]overlay=0:0:eof_action=repeat[cam_framed]',
         );
-        currentVideoLabel = 'v_with_ring';
+        camOverlayInput = 'cam_framed';
       }
+
+      filters.add(
+        '[$currentVideoLabel][$camOverlayInput]overlay=${geom.x}:${geom.y}:'
+        'eof_action=pass:format=yuv420[v_with_cam]',
+      );
+      currentVideoLabel = 'v_with_cam';
     }
 
-    // Audio filter graph
+    // Audio filter graph (reset PTS to 0s to align with video streams)
     String? finalAudioLabel;
     if (micIdx != null && sysIdx != null) {
       final sysVol = (soundConfig.systemMixLevel / 100.0).toStringAsFixed(2);
-      filters.add('[$micIdx:a]volume=${soundConfig.micGainDb}dB[mic_a]');
-      filters.add('[$sysIdx:a]volume=$sysVol[sys_a]');
+      filters.add('[$micIdx:a]asetpts=PTS-STARTPTS,volume=${soundConfig.micGainDb}dB[mic_a]');
+      filters.add('[$sysIdx:a]asetpts=PTS-STARTPTS,volume=$sysVol[sys_a]');
       if (soundConfig.autoDuck) {
         filters.add('[mic_a]asplit=2[mic_mix][mic_sc]');
         filters.add(
@@ -234,11 +243,11 @@ class FfmpegCommandBuilder {
       }
       finalAudioLabel = 'out_a';
     } else if (micIdx != null) {
-      filters.add('[$micIdx:a]volume=${soundConfig.micGainDb}dB[out_a]');
+      filters.add('[$micIdx:a]asetpts=PTS-STARTPTS,volume=${soundConfig.micGainDb}dB[out_a]');
       finalAudioLabel = 'out_a';
     } else if (sysIdx != null) {
       final sysVol = (soundConfig.systemMixLevel / 100.0).toStringAsFixed(2);
-      filters.add('[$sysIdx:a]volume=$sysVol[out_a]');
+      filters.add('[$sysIdx:a]asetpts=PTS-STARTPTS,volume=$sysVol[out_a]');
       finalAudioLabel = 'out_a';
     }
 
@@ -395,6 +404,33 @@ class FfmpegCommandBuilder {
       '-q:v',
       '3',
       outputImagePath,
+    ];
+  }
+
+  /// Extracts evenly spaced lightweight JPEG frames along the video timeline
+  /// so the interactive scrubber lane displays visual scene thumbnails.
+  List<String> buildFilmstripArgs({
+    required String inputPath,
+    required String outputPattern,
+    required double durationSeconds,
+    int frameCount = 8,
+  }) {
+    final safeDur = durationSeconds < 1.0 ? 1.0 : durationSeconds;
+    final fpsRate = (frameCount / safeDur).clamp(0.05, 8.0).toStringAsFixed(4);
+    return [
+      '-hide_banner',
+      '-v',
+      'error',
+      '-y',
+      '-i',
+      inputPath,
+      '-vf',
+      'fps=$fpsRate,scale=160:-2',
+      '-frames:v',
+      '$frameCount',
+      '-q:v',
+      '6',
+      outputPattern,
     ];
   }
 
