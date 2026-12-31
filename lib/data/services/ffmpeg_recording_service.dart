@@ -59,6 +59,7 @@ class FfmpegRecordingService {
   String _lastStderr = '';
 
   bool get isProcessRunning => _activeProcess != null;
+  bool get hasActiveSession => _activeProcess != null || _segmentPaths.isNotEmpty;
   String get lastStderr => _lastStderr;
 
   /// Starts a brand-new recording session (segment 0).
@@ -226,6 +227,7 @@ class FfmpegRecordingService {
 
     final finalFile = File(finalVideoPath);
     final sizeBytes = await finalFile.exists() ? await finalFile.length() : 0;
+    _segmentPaths.clear();
 
     return CompletedRecordingResult(
       rawVideoPath: finalVideoPath,
@@ -254,29 +256,65 @@ class FfmpegRecordingService {
     final segPath = p.join(dir.path, 'seg_$segIndex.mkv');
     _segmentPaths.add(segPath);
 
-    final args = _commandBuilder.buildRecordingSegmentArgs(
-      source: _activeSource!,
-      deviceConfig: _activeDeviceConfig!,
-      cameraConfig: _activeCameraConfig!,
-      soundConfig: _activeSoundConfig!,
-      outputPath: segPath,
-      preferredEncoder: _preferredEncoder,
-      cameraMaskPngPath: _maskPngPath,
-      cameraRingPngPath: _ringPngPath,
-      hasWebcamInput: _hasWebcamInput,
-      hasMicInput: _hasMicInput,
-      hasSystemAudioInput: _hasSystemAudioInput,
-    );
+    Future<bool> launchWithEncoder(String encoder) async {
+      _lastStderr = '';
+      final args = _commandBuilder.buildRecordingSegmentArgs(
+        source: _activeSource!,
+        deviceConfig: _activeDeviceConfig!,
+        cameraConfig: _activeCameraConfig!,
+        soundConfig: _activeSoundConfig!,
+        outputPath: segPath,
+        preferredEncoder: encoder,
+        cameraMaskPngPath: _maskPngPath,
+        cameraRingPngPath: _ringPngPath,
+        hasWebcamInput: _hasWebcamInput,
+        hasMicInput: _hasMicInput,
+        hasSystemAudioInput: _hasSystemAudioInput,
+      );
 
-    final proc = await Process.start(ffmpeg, args);
-    _activeProcess = proc;
+      final proc = await Process.start(ffmpeg, args);
+      _activeProcess = proc;
 
-    proc.stderr.transform(utf8.decoder).listen((chunk) {
-      _lastStderr = (_lastStderr + chunk);
-      if (_lastStderr.length > 2000) {
-        _lastStderr = _lastStderr.substring(_lastStderr.length - 2000);
+      var exitedEarly = false;
+      var earlyCode = 0;
+      unawaited(
+        proc.exitCode.then((code) {
+          exitedEarly = true;
+          earlyCode = code;
+          if (_activeProcess == proc) {
+            _activeProcess = null;
+          }
+        }),
+      );
+
+      proc.stderr.transform(utf8.decoder).listen((chunk) {
+        _lastStderr = (_lastStderr + chunk);
+        if (_lastStderr.length > 2000) {
+          _lastStderr = _lastStderr.substring(_lastStderr.length - 2000);
+        }
+      });
+
+      // Give FFmpeg ~700ms to open capture inputs & initialize the video encoder.
+      // If a hardware encoder fails immediately (e.g. driver error), we catch
+      // it right away and transparently fall back to software libx264.
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      return !exitedEarly || earlyCode == 0;
+    }
+
+    final startedOk = await launchWithEncoder(_preferredEncoder);
+    if (!startedOk && _preferredEncoder != 'libx264') {
+      _preferredEncoder = 'libx264';
+      final fallbackOk = await launchWithEncoder('libx264');
+      if (!fallbackOk) {
+        throw StateError(
+          'FFmpeg gagal memulai rekaman (termasuk fallback libx264). Detail: $_lastStderr',
+        );
       }
-    });
+    } else if (!startedOk) {
+      throw StateError(
+        'FFmpeg gagal memulai rekaman. Detail: $_lastStderr',
+      );
+    }
   }
 
   Future<void> _stopActiveSegmentGracefully() async {

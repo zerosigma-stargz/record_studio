@@ -89,15 +89,54 @@ class FfmpegBinaryLocator {
     return null;
   }
 
+  /// Probes which hardware H.264 encoders BOTH exist in `ffmpeg -encoders` AND
+  /// actually initialize on this machine's GPU/driver via a fast 1-frame
+  /// null-sink self-test (prevents selecting `h264_nvenc` on non-NVIDIA laptops
+  /// where `nvcuda.dll` is absent).
   Future<List<String>> _probeHardwareEncoders(String ffmpegPath) async {
     try {
       final res = await Process.run(ffmpegPath, ['-hide_banner', '-encoders'])
           .timeout(const Duration(seconds: 6));
       final output = '${res.stdout}\n${res.stderr}';
       const candidates = ['h264_nvenc', 'h264_qsv', 'h264_amf'];
-      return candidates.where(output.contains).toList();
+      final compiled = candidates.where(output.contains).toList();
+      if (compiled.isEmpty) return const [];
+
+      final checks = await Future.wait(
+        compiled.map((enc) async {
+          final ok = await _canInitializeEncoder(ffmpegPath, enc);
+          return ok ? enc : null;
+        }),
+      );
+      return checks.whereType<String>().toList();
     } catch (_) {
       return const [];
+    }
+  }
+
+  Future<bool> _canInitializeEncoder(String ffmpegPath, String encoder) async {
+    try {
+      final res = await Process.run(ffmpegPath, [
+        '-hide_banner',
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=black:s=256x144:d=0.05',
+        '-frames:v',
+        '1',
+        '-c:v',
+        encoder,
+        '-pix_fmt',
+        'yuv420p',
+        '-f',
+        'null',
+        '-',
+      ]).timeout(const Duration(seconds: 5));
+      return res.exitCode == 0;
+    } catch (_) {
+      return false;
     }
   }
 

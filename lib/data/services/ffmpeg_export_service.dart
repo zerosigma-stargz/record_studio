@@ -101,146 +101,178 @@ class FfmpegExportService {
       inputPath: inputVideoPath,
     );
 
-    final args = _commandBuilder.buildExportArgs(
-      inputPath: inputVideoPath,
-      outputPath: outputPath,
-      settings: settings,
-      preferredEncoder: environment.preferredH264Encoder,
-      hasAudioStream: hasAudio,
-    );
+    // Run export; if a hardware H.264 encoder fails to initialize on this GPU,
+    // automatically retry once with reliable software libx264.
+    var activeEncoder = environment.preferredH264Encoder;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final args = _commandBuilder.buildExportArgs(
+        inputPath: inputVideoPath,
+        outputPath: outputPath,
+        settings: settings,
+        preferredEncoder: activeEncoder,
+        hasAudioStream: hasAudio,
+      );
 
-    final stderrBuffer = StringBuffer();
-    final progressController = StreamController<RenderProgress>();
+      final stderrBuffer = StringBuffer();
+      final progressController = StreamController<RenderProgress>();
+      var shouldRetryWithCpu = false;
 
-    try {
-      final proc = await Process.start(environment.ffmpegPath!, args);
-      _activeProcess = proc;
+      try {
+        final proc = await Process.start(environment.ffmpegPath!, args);
+        _activeProcess = proc;
 
-      proc.stderr.transform(utf8.decoder).listen(stderrBuffer.write);
+        proc.stderr.transform(utf8.decoder).listen(stderrBuffer.write);
 
-      final currentBlock = <String, String>{};
-      proc.stdout
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen((line) {
-        final sep = line.indexOf('=');
-        if (sep <= 0) return;
-        final key = line.substring(0, sep).trim();
-        final value = line.substring(sep + 1).trim();
-        currentBlock[key] = value;
+        final currentBlock = <String, String>{};
+        proc.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .listen((line) {
+          final sep = line.indexOf('=');
+          if (sep <= 0) return;
+          final key = line.substring(0, sep).trim();
+          final value = line.substring(sep + 1).trim();
+          currentBlock[key] = value;
 
-        if (key == 'progress') {
-          final parsed = _commandBuilder.parseProgressBlock(
-            kv: Map<String, String>.from(currentBlock),
-            totalFrames: totalFrames,
-            targetDurationSeconds: settings.trimmedDurationSeconds,
-            settings: settings,
-          );
-          if (!progressController.isClosed) {
-            // Keep percent at 95% max until process exit & optional WAV stems complete
-            final cappedPct = parsed.percent >= 100 ? 96 : parsed.percent;
-            progressController.add(
-              parsed.copyWith(
-                status: RenderStatus.rendering,
-                percent: cappedPct,
-              ),
+          if (key == 'progress') {
+            final parsed = _commandBuilder.parseProgressBlock(
+              kv: Map<String, String>.from(currentBlock),
+              totalFrames: totalFrames,
+              targetDurationSeconds: settings.trimmedDurationSeconds,
+              settings: settings,
             );
-          }
-          currentBlock.clear();
-        }
-      });
-
-      unawaited(
-        proc.exitCode.then((code) async {
-          _activeProcess = null;
-          if (_cancelled) {
             if (!progressController.isClosed) {
+              // Keep percent at 95% max until process exit & optional WAV stems complete
+              final cappedPct = parsed.percent >= 100 ? 96 : parsed.percent;
               progressController.add(
-                const RenderProgress(
-                  status: RenderStatus.cancelled,
-                  stageLabel: 'Render dibatalkan',
-                  errorMessage:
-                      'Proses render dibatalkan oleh pengguna sebelum selesai.',
-                ),
-              );
-              await progressController.close();
-            }
-            return;
-          }
-
-          if (code != 0) {
-            final errSummary = stderrBuffer.toString().trim();
-            if (!progressController.isClosed) {
-              progressController.add(
-                RenderProgress(
-                  status: RenderStatus.failed,
-                  stageLabel: 'Render dihentikan',
-                  errorMessage: errSummary.isNotEmpty
-                      ? errSummary.split('\n').last
-                      : 'FFmpeg berhenti dengan kode error $code.',
-                ),
-              );
-              await progressController.close();
-            }
-            return;
-          }
-
-          // Optional WAV audio stem export
-          final stemPaths = <String>[];
-          if (settings.includeAudioStems && hasAudio) {
-            if (!progressController.isClosed) {
-              progressController.add(
-                RenderProgress(
+                parsed.copyWith(
                   status: RenderStatus.rendering,
-                  percent: 97,
+                  percent: cappedPct,
+                ),
+              );
+            }
+            currentBlock.clear();
+          }
+        });
+
+        unawaited(
+          proc.exitCode.then((code) async {
+            _activeProcess = null;
+            if (_cancelled) {
+              if (!progressController.isClosed) {
+                progressController.add(
+                  const RenderProgress(
+                    status: RenderStatus.cancelled,
+                    stageLabel: 'Render dibatalkan',
+                    errorMessage:
+                        'Proses render dibatalkan oleh pengguna sebelum selesai.',
+                  ),
+                );
+                await progressController.close();
+              }
+              return;
+            }
+
+            if (code != 0) {
+              if (attempt == 0 &&
+                  activeEncoder != 'libx264' &&
+                  settings.container != ExportContainerFormat.webm) {
+                shouldRetryWithCpu = true;
+                if (!progressController.isClosed) {
+                  progressController.add(
+                    RenderProgress(
+                      status: RenderStatus.rendering,
+                      percent: 2,
+                      currentFrame: 0,
+                      totalFrames: totalFrames,
+                      stageLabel: 'Beralih ke encoder CPU (libx264)...',
+                    ),
+                  );
+                  await progressController.close();
+                }
+                return;
+              }
+              final errSummary = stderrBuffer.toString().trim();
+              if (!progressController.isClosed) {
+                progressController.add(
+                  RenderProgress(
+                    status: RenderStatus.failed,
+                    stageLabel: 'Render dihentikan',
+                    errorMessage: errSummary.isNotEmpty
+                        ? errSummary.split('\n').last
+                        : 'FFmpeg berhenti dengan kode error $code.',
+                  ),
+                );
+                await progressController.close();
+              }
+              return;
+            }
+
+            // Optional WAV audio stem export
+            final stemPaths = <String>[];
+            if (settings.includeAudioStems && hasAudio) {
+              if (!progressController.isClosed) {
+                progressController.add(
+                  RenderProgress(
+                    status: RenderStatus.rendering,
+                    percent: 97,
+                    currentFrame: totalFrames,
+                    totalFrames: totalFrames,
+                    stageLabel: 'Extracting audio stems (WAV)...',
+                  ),
+                );
+              }
+              final wavPath = p.join(
+                exportsDirectory.path,
+                '${safeStem}_${timestamp}_audio_stem.wav',
+              );
+              final stemArgs = _commandBuilder.buildAudioStemExtractArgs(
+                inputPath: inputVideoPath,
+                outputWavPath: wavPath,
+                trimStartSeconds: settings.trimStartSeconds,
+                durationSeconds: settings.trimmedDurationSeconds,
+                normalizeLufs: settings.normalizeLufs,
+              );
+              final stemRes =
+                  await Process.run(environment.ffmpegPath!, stemArgs);
+              if (stemRes.exitCode == 0 && await File(wavPath).exists()) {
+                stemPaths.add(wavPath);
+              }
+            }
+
+            if (!progressController.isClosed) {
+              progressController.add(
+                RenderProgress(
+                  status: RenderStatus.completed,
+                  percent: 100,
                   currentFrame: totalFrames,
                   totalFrames: totalFrames,
-                  stageLabel: 'Extracting audio stems (WAV)...',
+                  stageLabel: 'Export Selesai',
+                  outputPath: outputPath,
+                  stemPaths: stemPaths,
                 ),
               );
+              await progressController.close();
             }
-            final wavPath = p.join(
-              exportsDirectory.path,
-              '${safeStem}_${timestamp}_audio_stem.wav',
-            );
-            final stemArgs = _commandBuilder.buildAudioStemExtractArgs(
-              inputPath: inputVideoPath,
-              outputWavPath: wavPath,
-              trimStartSeconds: settings.trimStartSeconds,
-              durationSeconds: settings.trimmedDurationSeconds,
-              normalizeLufs: settings.normalizeLufs,
-            );
-            final stemRes = await Process.run(environment.ffmpegPath!, stemArgs);
-            if (stemRes.exitCode == 0 && await File(wavPath).exists()) {
-              stemPaths.add(wavPath);
-            }
-          }
+          }),
+        );
 
-          if (!progressController.isClosed) {
-            progressController.add(
-              RenderProgress(
-                status: RenderStatus.completed,
-                percent: 100,
-                currentFrame: totalFrames,
-                totalFrames: totalFrames,
-                stageLabel: 'Export Selesai',
-                outputPath: outputPath,
-                stemPaths: stemPaths,
-              ),
-            );
-            await progressController.close();
-          }
-        }),
-      );
+        yield* progressController.stream;
+      } catch (e) {
+        _activeProcess = null;
+        yield RenderProgress(
+          status: RenderStatus.failed,
+          stageLabel: 'Render dihentikan',
+          errorMessage: 'Gagal menjalankan FFmpeg: $e',
+        );
+        return;
+      }
 
-      yield* progressController.stream;
-    } catch (e) {
-      _activeProcess = null;
-      yield RenderProgress(
-        status: RenderStatus.failed,
-        stageLabel: 'Render dihentikan',
-        errorMessage: 'Gagal menjalankan FFmpeg: $e',
-      );
+      if (shouldRetryWithCpu) {
+        activeEncoder = 'libx264';
+        continue;
+      }
+      return;
     }
   }
 

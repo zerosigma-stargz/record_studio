@@ -1,4 +1,5 @@
-import 'package:camera/camera.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../../domain/models/studio_config.dart';
@@ -380,13 +381,22 @@ class _DraggableCameraCircle extends StatelessWidget {
     Widget feed;
     final ctrl = viewModel.cameraController;
     if (ctrl != null && ctrl.value.isInitialized) {
+      final previewSize = ctrl.value.previewSize;
+      // On Windows desktop webcams, the native sensor texture is landscape
+      // (width >= height). Render `ctrl.buildPreview()` directly instead of
+      // `CameraPreview(ctrl)` because `CameraPreview` defaults to portraitUp
+      // on desktop and inverts aspectRatio (1 / ratio), squishing faces.
+      final rawW = previewSize?.width ?? 640.0;
+      final rawH = previewSize?.height ?? 480.0;
+      final naturalW = rawW > 0 && rawH > 0 ? math.max(rawW, rawH) : 640.0;
+      final naturalH = rawW > 0 && rawH > 0 ? math.min(rawW, rawH) : 480.0;
       feed = FittedBox(
         fit: BoxFit.cover,
         clipBehavior: Clip.hardEdge,
         child: SizedBox(
-          width: ctrl.value.previewSize?.height ?? diameter,
-          height: ctrl.value.previewSize?.width ?? diameter,
-          child: CameraPreview(ctrl),
+          width: naturalW,
+          height: naturalH,
+          child: ctrl.buildPreview(),
         ),
       );
     } else if (viewModel.isRecordingOrPaused) {

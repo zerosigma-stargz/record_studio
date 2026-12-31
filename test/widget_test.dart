@@ -4,6 +4,7 @@ import 'package:ardi_studio/app.dart';
 import 'package:ardi_studio/data/repositories/takes_repository.dart';
 import 'package:ardi_studio/data/services/hotkey_service.dart';
 import 'package:ardi_studio/data/services/webcam_preview_service.dart';
+import 'package:ardi_studio/data/services/win32_audio_meter_service.dart';
 import 'package:ardi_studio/data/services/win32_capture_source_service.dart';
 import 'package:ardi_studio/ui/core/theme/ardi_typography.dart';
 import 'package:ardi_studio/ui/features/library/view_models/takes_library_view_model.dart';
@@ -31,6 +32,7 @@ void main() {
       captureSourceService: Win32CaptureSourceService(enableNativeCalls: false),
       webcamService: WebcamPreviewService(enableNativeCamera: false),
       hotkeyService: HotkeyService(enabled: false),
+      audioMeterService: Win32AudioMeterService(enableNativeMeter: false),
       enableWindowMinimize: false,
       enableLivePreviewPolling: false,
     );

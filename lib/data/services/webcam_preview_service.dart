@@ -67,12 +67,13 @@ class WebcamPreviewService {
 
       await releasePreview();
 
-      // Use ResolutionPreset.low first so the small circular webcam porthole
-      // stays lightweight on laptop drivers & RAM; fall back to medium if needed.
+      // Prefer ResolutionPreset.medium (full wide sensor FOV ~640x480 / 640x360)
+      // so head and shoulders frame naturally without zoomed-in 320x240 cropping.
       CameraController? initialized;
       for (final preset in const [
-        ResolutionPreset.low,
         ResolutionPreset.medium,
+        ResolutionPreset.high,
+        ResolutionPreset.low,
       ]) {
         final candidate = CameraController(
           target,

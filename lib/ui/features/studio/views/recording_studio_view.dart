@@ -335,21 +335,27 @@ class _BroadcastHeaderShell extends StatelessWidget {
                           iconColor: ArdiColors.success,
                           label: 'MIC',
                           level: viewModel.micMeterLevel,
+                          bands: viewModel.micSpectrumBands,
                           dbText: '${viewModel.micDbReadout} dB',
                           barColor: viewModel.micMeterLevel > 0.85
-                              ? ArdiColors.warning
-                              : ArdiColors.success,
-                          barWidth: 88,
+                              ? ArdiColors.error
+                              : (viewModel.micMeterLevel > 0.68
+                                  ? ArdiColors.warning
+                                  : ArdiColors.success),
+                          barWidth: 74,
                         ),
-                        const SizedBox(width: ArdiSpacing.gutterLg),
+                        const SizedBox(width: ArdiSpacing.gutterMd),
                         _AudioMeterWidget(
                           icon: Icons.volume_up,
                           iconColor: ArdiColors.primary,
                           label: 'SYS',
                           level: viewModel.sysMeterLevel,
+                          bands: viewModel.sysSpectrumBands,
                           dbText: '${viewModel.sysDbReadout} dB',
-                          barColor: ArdiColors.primary,
-                          barWidth: 76,
+                          barColor: viewModel.sysMeterLevel > 0.85
+                              ? ArdiColors.error
+                              : ArdiColors.primary,
+                          barWidth: 64,
                         ),
                       ],
                     ),
@@ -425,6 +431,7 @@ class _AudioMeterWidget extends StatelessWidget {
     required this.iconColor,
     required this.label,
     required this.level,
+    required this.bands,
     required this.dbText,
     required this.barColor,
     required this.barWidth,
@@ -434,6 +441,7 @@ class _AudioMeterWidget extends StatelessWidget {
   final Color iconColor;
   final String label;
   final double level;
+  final List<double> bands;
   final String dbText;
   final Color barColor;
   final double barWidth;
@@ -444,9 +452,34 @@ class _AudioMeterWidget extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, size: 16, color: iconColor),
-        const SizedBox(width: 6),
+        const SizedBox(width: 5),
         Text(label, style: ArdiTypography.monoSm()),
         const SizedBox(width: 6),
+        // Live 6-bar waveform / frequency visualizer
+        SizedBox(
+          height: 16,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: List.generate(6, (idx) {
+              final raw = idx < bands.length ? bands[idx] : 0.0;
+              final h = (2.5 + raw.clamp(0.0, 1.0) * 13.5);
+              return Padding(
+                padding: const EdgeInsets.only(right: 2),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 55),
+                  width: 3,
+                  height: h,
+                  decoration: BoxDecoration(
+                    color: raw > 0.04 ? barColor : ArdiColors.surfaceContainerHighest,
+                    borderRadius: ArdiRadius.fullBorder,
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+        const SizedBox(width: 5),
         Container(
           width: barWidth,
           height: 8,
@@ -457,7 +490,7 @@ class _AudioMeterWidget extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           alignment: Alignment.centerLeft,
           child: AnimatedFractionallySizedBox(
-            duration: ArdiMotion.stateChange,
+            duration: const Duration(milliseconds: 60),
             widthFactor: level.clamp(0.0, 1.0),
             child: Container(
               decoration: BoxDecoration(
@@ -469,10 +502,13 @@ class _AudioMeterWidget extends StatelessWidget {
         ),
         const SizedBox(width: 6),
         SizedBox(
-          width: 48,
+          width: 58,
           child: Text(
             dbText,
             style: ArdiTypography.monoSm(color: ArdiColors.onSurface),
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.visible,
           ),
         ),
       ],

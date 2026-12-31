@@ -12,6 +12,7 @@ import '../../../../data/services/ffmpeg_binary_locator.dart';
 import '../../../../data/services/ffmpeg_recording_service.dart';
 import '../../../../data/services/hotkey_service.dart';
 import '../../../../data/services/webcam_preview_service.dart';
+import '../../../../data/services/win32_audio_meter_service.dart';
 import '../../../../data/services/win32_capture_source_service.dart';
 import '../../../../domain/models/capture_source.dart';
 import '../../../../domain/models/studio_config.dart';
@@ -27,6 +28,7 @@ class StudioViewModel extends ChangeNotifier {
     FfmpegBinaryLocator? binaryLocator,
     FfmpegRecordingService? recordingService,
     HotkeyService? hotkeyService,
+    Win32AudioMeterService? audioMeterService,
     List<CaptureSource> initialSources = const [],
     this.enableWindowMinimize = true,
     this.enableLivePreviewPolling = true,
@@ -38,6 +40,7 @@ class StudioViewModel extends ChangeNotifier {
         _binaryLocator = binaryLocator ?? const FfmpegBinaryLocator(),
         _recordingService = recordingService ?? FfmpegRecordingService(),
         _hotkeyService = hotkeyService ?? HotkeyService(),
+        _audioMeterService = audioMeterService ?? Win32AudioMeterService(),
         _availableSources = initialSources,
         _uuid = uuid {
     if (_availableSources.isNotEmpty) {
@@ -45,6 +48,10 @@ class StudioViewModel extends ChangeNotifier {
         selectedSourceId: _availableSources.first.id,
       );
     }
+    _audioMeterSub = _audioMeterService.levelsStream.listen((levels) {
+      _liveAudioLevels = levels;
+      _safeNotify();
+    });
   }
 
   final TakesRepository _takesRepository;
@@ -53,6 +60,9 @@ class StudioViewModel extends ChangeNotifier {
   final FfmpegBinaryLocator _binaryLocator;
   final FfmpegRecordingService _recordingService;
   final HotkeyService _hotkeyService;
+  final Win32AudioMeterService _audioMeterService;
+  StreamSubscription<LiveAudioLevels>? _audioMeterSub;
+  LiveAudioLevels _liveAudioLevels = LiveAudioLevels.silent;
   final bool enableWindowMinimize;
   final bool enableLivePreviewPolling;
   final Uuid _uuid;
@@ -146,26 +156,64 @@ class StudioViewModel extends ChangeNotifier {
       _soundConfig.systemAudioMode != SystemAudioMode.off &&
       _soundConfig.systemAudioDevice.isNotEmpty;
 
-  /// Honest hardware telemetry level derived from armed input & gain/mix settings
-  /// (0 when no physical input device is detected or layer is disabled).
+  /// Real-time hardware microphone level `[0.0, 1.0]` measured from live PCM
+  /// samples (`winmm.dll` waveIn) scaled by the user's Mic Input Gain slider.
   double get micMeterLevel {
-    if (!hasMicInput) return 0.0;
-    final norm = ((_soundConfig.micGainDb + 24) / 36.0).clamp(0.15, 0.95);
-    return _recordingState == StudioRecordingState.recording
-        ? (norm * 1.05).clamp(0.2, 0.98)
-        : norm * 0.7;
+    if (!hasMicInput || !_liveAudioLevels.micActive) return 0.0;
+    final adjustedDb = (_liveAudioLevels.micDb + _soundConfig.micGainDb).clamp(-60, 0);
+    if (_liveAudioLevels.micLevel <= 0.002) return 0.0;
+    return ((adjustedDb + 60.0) / 60.0).clamp(0.0, 1.0);
   }
 
-  int get micDbReadout => hasMicInput ? _soundConfig.micGainDb : -60;
+  int get micDbReadout {
+    if (!hasMicInput || !_liveAudioLevels.micActive) return -60;
+    if (_liveAudioLevels.micDb <= -59) return -60;
+    return (_liveAudioLevels.micDb + _soundConfig.micGainDb).clamp(-60, 0);
+  }
 
+  List<double> get micSpectrumBands {
+    if (!hasMicInput || !_liveAudioLevels.micActive) {
+      return const [0, 0, 0, 0, 0, 0];
+    }
+    final gainFactor = (1.0 + (_soundConfig.micGainDb / 24.0)).clamp(0.25, 1.75);
+    return _liveAudioLevels.micBands
+        .map((b) => (b * gainFactor).clamp(0.0, 1.0))
+        .toList();
+  }
+
+  /// Real-time hardware system audio level `[0.0, 1.0]` measured from live
+  /// Stereo Mix / loopback PCM samples scaled by the System Mix Level slider.
   double get sysMeterLevel {
-    if (!hasSystemAudioInput) return 0.0;
-    return (_soundConfig.systemMixLevel / 100.0).clamp(0.0, 1.0);
+    if (!hasSystemAudioInput ||
+        !_liveAudioLevels.sysActive ||
+        _soundConfig.systemMixLevel == 0) {
+      return 0.0;
+    }
+    final mixScale = _soundConfig.systemMixLevel / 100.0;
+    return (_liveAudioLevels.sysLevel * mixScale).clamp(0.0, 1.0);
   }
 
   int get sysDbReadout {
-    if (!hasSystemAudioInput || _soundConfig.systemMixLevel == 0) return -60;
-    return (-40 + (_soundConfig.systemMixLevel * 0.4)).round();
+    if (!hasSystemAudioInput ||
+        !_liveAudioLevels.sysActive ||
+        _soundConfig.systemMixLevel == 0) {
+      return -60;
+    }
+    if (_liveAudioLevels.sysDb <= -59) return -60;
+    final mixAttenDb = ((_soundConfig.systemMixLevel - 100) * 0.4).round();
+    return (_liveAudioLevels.sysDb + mixAttenDb).clamp(-60, 0);
+  }
+
+  List<double> get sysSpectrumBands {
+    if (!hasSystemAudioInput ||
+        !_liveAudioLevels.sysActive ||
+        _soundConfig.systemMixLevel == 0) {
+      return const [0, 0, 0, 0, 0, 0];
+    }
+    final mixScale = _soundConfig.systemMixLevel / 100.0;
+    return _liveAudioLevels.sysBands
+        .map((b) => (b * mixScale).clamp(0.0, 1.0))
+        .toList();
   }
 
   bool get shotSavedFeedback => _shotSavedFeedback;
@@ -247,11 +295,26 @@ class StudioViewModel extends ChangeNotifier {
         _cameraConfig = _cameraConfig.copyWith(deviceName: '');
       }
 
-      // Real laptop audio inputs from FFmpeg dshow + Win32 winmm
-      final combinedAudio = <String>{
-        ...env.audioDevices,
-        ...winmmAudio,
-      }.where((e) => e.trim().isNotEmpty).toList();
+      // Real laptop audio inputs from FFmpeg dshow + Win32 winmm (deduplicating
+      // 31-char truncated winmm names when the full DirectShow name is present).
+      final combinedAudio = <String>[];
+      for (final d in env.audioDevices) {
+        final trimmed = d.trim();
+        if (trimmed.isNotEmpty && !combinedAudio.contains(trimmed)) {
+          combinedAudio.add(trimmed);
+        }
+      }
+      for (final w in winmmAudio) {
+        final trimmed = w.trim();
+        if (trimmed.isEmpty) continue;
+        final lower = trimmed.toLowerCase();
+        final alreadyCovered = combinedAudio.any(
+          (existing) => existing.toLowerCase().startsWith(lower),
+        );
+        if (!alreadyCovered) {
+          combinedAudio.add(trimmed);
+        }
+      }
       _micDevices = combinedAudio;
       _systemAudioDevices = combinedAudio;
 
@@ -293,10 +356,12 @@ class StudioViewModel extends ChangeNotifier {
       _safeNotify();
     }
 
-    // Step 4: Start screen preview (background isolate) & webcam preview AFTER
-    // marking scan complete so the UI stays 100% responsive immediately.
+    // Step 4: Start screen preview (background isolate), live audio meter
+    // (background isolate), and webcam preview AFTER marking scan complete
+    // so the UI stays 100% responsive immediately.
     if (!_disposed) {
       unawaited(_refreshActiveScreenPreview());
+      unawaited(_syncAudioMeter());
       if (startWebcam &&
           _cameraConfig.enabled &&
           mfCams.isNotEmpty &&
@@ -308,6 +373,20 @@ class StudioViewModel extends ChangeNotifier {
         );
       }
     }
+  }
+
+  Future<void> _syncAudioMeter() async {
+    if (_disposed) return;
+    if (!_soundConfig.enabled) {
+      await _audioMeterService.stop();
+      return;
+    }
+    await _audioMeterService.start(
+      micDeviceName: _soundConfig.micDevice,
+      sysDeviceName: _soundConfig.systemAudioMode == SystemAudioMode.off
+          ? ''
+          : _soundConfig.systemAudioDevice,
+    );
   }
 
   Future<void> _refreshActiveScreenPreview() async {
@@ -447,11 +526,13 @@ class StudioViewModel extends ChangeNotifier {
   void toggleSoundEnabled(bool enabled) {
     _soundConfig = _soundConfig.copyWith(enabled: enabled);
     notifyListeners();
+    unawaited(_syncAudioMeter());
   }
 
   void updateMicDevice(String device) {
     _soundConfig = _soundConfig.copyWith(micDevice: device);
     notifyListeners();
+    unawaited(_syncAudioMeter());
   }
 
   void updateMicGain(int gainDb) {
@@ -462,6 +543,7 @@ class StudioViewModel extends ChangeNotifier {
   void updateSystemAudioMode(SystemAudioMode mode) {
     _soundConfig = _soundConfig.copyWith(systemAudioMode: mode);
     notifyListeners();
+    unawaited(_syncAudioMeter());
   }
 
   void updateSystemMixLevel(int level) {
@@ -742,7 +824,7 @@ class StudioViewModel extends ChangeNotifier {
     }
 
     TakeRecord? createdTake;
-    if (_ffmpegEnv.isAvailable && _recordingService.isProcessRunning) {
+    if (_ffmpegEnv.isAvailable && _recordingService.hasActiveSession) {
       try {
         final rawDir = await _takesRepository.getRawDirectory();
         final takeCode = _takesRepository.nextTakeCode();
@@ -816,6 +898,8 @@ class StudioViewModel extends ChangeNotifier {
     _countdownTimer?.cancel();
     _recordingTimer?.cancel();
     _previewPollTimer?.cancel();
+    unawaited(_audioMeterSub?.cancel());
+    unawaited(_audioMeterService.dispose());
     unawaited(_recordingService.dispose());
     unawaited(_webcamService.releasePreview());
     unawaited(_hotkeyService.dispose());
