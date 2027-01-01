@@ -96,6 +96,31 @@ void main() {
       expect(args, contains('libx264'));
     });
 
+    test('emits live 12fps MJPEG preview pipe when emitLiveCameraPreviewPipe is true', () {
+      final args = builder.buildRecordingSegmentArgs(
+        source: primaryDisplay,
+        deviceConfig: const DeviceLayerConfig(),
+        cameraConfig: const CameraLayerConfig(
+          enabled: true,
+          deviceName: 'Integrated Webcam',
+          diameterPx: 180,
+        ),
+        soundConfig: const SoundLayerConfig(enabled: false),
+        outputPath: r'C:\temp\live_seg.mkv',
+        preferredEncoder: 'h264_amf',
+        hasWebcamInput: true,
+        hasMicInput: false,
+        hasSystemAudioInput: false,
+        emitLiveCameraPreviewPipe: true,
+      );
+
+      final joined = args.join(' ');
+      expect(joined, contains('split=2[cam_sq][cam_prev_in]'));
+      expect(joined, contains('[cam_prev_in]fps=12,format=yuvj420p[cam_prev]'));
+      expect(joined, contains('-map [cam_prev] -c:v mjpeg -q:v 6 -f mjpeg pipe:1'));
+      expect(args.last, 'pipe:1');
+    });
+
     test('computes Camera Circle overlay geometry cleanly for all anchors and free drag', () {
       final tl = builder.computeCameraOverlayGeometry(
         camera: const CameraLayerConfig(anchor: CameraAnchor.tl, diameterPx: 180),

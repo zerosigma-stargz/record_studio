@@ -379,7 +379,9 @@ class _DraggableCameraCircle extends StatelessWidget {
     }
 
     Widget feed;
+    var alreadyMirroredByFfmpeg = false;
     final ctrl = viewModel.cameraController;
+    final liveRecFrame = viewModel.liveRecordingCameraFrame;
     if (ctrl != null && ctrl.value.isInitialized) {
       final previewSize = ctrl.value.previewSize;
       // On Windows desktop webcams, the native sensor texture is landscape
@@ -399,6 +401,15 @@ class _DraggableCameraCircle extends StatelessWidget {
           child: ctrl.buildPreview(),
         ),
       );
+    } else if (liveRecFrame != null && liveRecFrame.isNotEmpty) {
+      // Live MJPEG webcam frame piped directly from FFmpeg while recording so
+      // the camera stays visually ON continuously (no dead "CAM REC" circle).
+      alreadyMirroredByFfmpeg = true;
+      feed = Image.memory(
+        liveRecFrame,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+      );
     } else if (viewModel.isRecordingOrPaused) {
       feed = Container(
         color: ArdiColors.surfaceContainerHighest,
@@ -407,13 +418,13 @@ class _DraggableCameraCircle extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(
-              Icons.fiber_manual_record,
+              Icons.videocam,
               size: 24,
-              color: ArdiColors.recording,
+              color: ArdiColors.primary,
             ),
             const SizedBox(height: 4),
             Text(
-              'CAM REC',
+              'STARTING CAM...',
               style: ArdiTypography.monoSm(color: ArdiColors.onSurface),
             ),
           ],
@@ -450,7 +461,7 @@ class _DraggableCameraCircle extends StatelessWidget {
       );
     }
 
-    if (camera.mirror) {
+    if (camera.mirror && !alreadyMirroredByFfmpeg) {
       feed = Transform.flip(flipX: true, child: feed);
     }
 

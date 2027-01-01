@@ -79,6 +79,7 @@ class StudioViewModel extends ChangeNotifier {
   FfmpegEnvironment _ffmpegEnv = const FfmpegEnvironment();
 
   final Map<String, Uint8List> _sourcePreviews = {};
+  Uint8List? _liveRecordingCameraFrame;
   bool _isScanningDevices = false;
   bool _isRefreshingPreview = false;
   bool _disposed = false;
@@ -124,7 +125,9 @@ class StudioViewModel extends ChangeNotifier {
   List<String> get systemAudioDevices => _systemAudioDevices;
   FfmpegEnvironment get ffmpegEnv => _ffmpegEnv;
   CameraController? get cameraController => _webcamService.controller;
-  bool get isCameraPreviewReady => _webcamService.isPreviewReady;
+  Uint8List? get liveRecordingCameraFrame => _liveRecordingCameraFrame;
+  bool get isCameraPreviewReady =>
+      _webcamService.isPreviewReady || _liveRecordingCameraFrame != null;
   String? get cameraError => _webcamService.lastError;
 
   Uint8List? get liveScreenPreviewPng {
@@ -281,16 +284,25 @@ class StudioViewModel extends ChangeNotifier {
       mfCams = await _webcamService.enumerateCameraNames();
       if (_disposed) return;
 
-      // Real laptop webcams from FFmpeg dshow + camera_windows
-      final combinedCams = <String>{
-        ...env.videoDevices,
-        ...mfCams,
-      }.where((e) => e.trim().isNotEmpty).toList();
+      // Real laptop webcams from FFmpeg dshow + camera_windows, normalized to
+      // clean friendly names (strips `<\\?\usb#...>` Media Foundation paths).
+      final combinedCams = <String>[];
+      for (final raw in [...env.videoDevices, ...mfCams]) {
+        final friendly = WebcamPreviewService.normalizeFriendlyName(raw);
+        if (friendly.isNotEmpty &&
+            !combinedCams.any((c) => c.toLowerCase() == friendly.toLowerCase())) {
+          combinedCams.add(friendly);
+        }
+      }
       _cameraDevices = combinedCams;
       if (_cameraDevices.isNotEmpty) {
-        if (!_cameraDevices.contains(_cameraConfig.deviceName)) {
-          _cameraConfig = _cameraConfig.copyWith(deviceName: _cameraDevices.first);
-        }
+        final currentClean =
+            WebcamPreviewService.normalizeFriendlyName(_cameraConfig.deviceName);
+        final match = _cameraDevices.firstWhere(
+          (c) => c.toLowerCase() == currentClean.toLowerCase(),
+          orElse: () => _cameraDevices.first,
+        );
+        _cameraConfig = _cameraConfig.copyWith(deviceName: match);
       } else {
         _cameraConfig = _cameraConfig.copyWith(deviceName: '');
       }
@@ -727,11 +739,14 @@ class StudioViewModel extends ChangeNotifier {
     _countdownTimer?.cancel();
     _elapsedSeconds = 0;
 
-    // Release camera_windows preview handle so FFmpeg DirectShow never hits a device lock
-    await _webcamService.releasePreview();
-
+    // Release camera_windows handle only when FFmpeg DirectShow is about to
+    // open the webcam; FFmpeg immediately streams live MJPEG frames back via
+    // `onLiveCameraFrame` so the Camera Circle stays ON throughout recording.
     final src = activeSource;
     if (_ffmpegEnv.isAvailable && src != null) {
+      if (_cameraConfig.enabled) {
+        await _webcamService.releasePreview();
+      }
       try {
         final rawDir = await _takesRepository.getRawDirectory();
         await _recordingService.startSession(
@@ -742,14 +757,24 @@ class StudioViewModel extends ChangeNotifier {
           deviceConfig: _deviceConfig,
           cameraConfig: _cameraConfig,
           soundConfig: _soundConfig,
+          onLiveCameraFrame: (Uint8List jpeg) {
+            if (_disposed) return;
+            _liveRecordingCameraFrame = jpeg;
+            _safeNotify();
+          },
         );
       } catch (e) {
         _recordingState = StudioRecordingState.idle;
+        _liveRecordingCameraFrame = null;
         _setBanner('Gagal memulai rekaman FFmpeg: $e', isError: true);
         if (_cameraConfig.enabled && _cameraDevices.isNotEmpty) {
-          unawaited(_webcamService.startPreview(preferredName: _cameraConfig.deviceName));
+          unawaited(
+            _webcamService
+                .startPreview(preferredName: _cameraConfig.deviceName)
+                .then((_) => _safeNotify()),
+          );
         }
-        notifyListeners();
+        _safeNotify();
         return;
       }
     } else if (!_ffmpegEnv.isAvailable) {
@@ -790,8 +815,19 @@ class StudioViewModel extends ChangeNotifier {
       if (_recordingService.isProcessRunning) {
         await _recordingService.pauseSession();
       }
+      // Keep camera visually ON while paused by re-attaching live webcam preview
+      if (_cameraConfig.enabled && _cameraDevices.isNotEmpty) {
+        unawaited(
+          _webcamService
+              .startPreview(preferredName: _cameraConfig.deviceName)
+              .then((_) => _safeNotify()),
+        );
+      }
     } else if (_recordingState == StudioRecordingState.paused) {
       if (_ffmpegEnv.isAvailable) {
+        if (_cameraConfig.enabled) {
+          await _webcamService.releasePreview();
+        }
         try {
           await _recordingService.resumeSession();
         } catch (e) {
@@ -867,13 +903,19 @@ class StudioViewModel extends ChangeNotifier {
     _recordingState = StudioRecordingState.idle;
     notifyListeners();
 
-    // Re-attach live webcam preview
+    // Re-attach live webcam preview seamlessly (clear piped frame only after
+    // camera_windows is ready so the Camera Circle never flashes blank).
     if (_cameraConfig.enabled && _cameraDevices.isNotEmpty) {
       unawaited(
         _webcamService
             .startPreview(preferredName: _cameraConfig.deviceName)
-            .then((_) => _safeNotify()),
+            .then((_) {
+          _liveRecordingCameraFrame = null;
+          _safeNotify();
+        }),
       );
+    } else {
+      _liveRecordingCameraFrame = null;
     }
 
     if (createdTake != null) {

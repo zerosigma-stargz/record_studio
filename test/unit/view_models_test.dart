@@ -28,6 +28,20 @@ void main() {
     }
   });
 
+  test('WebcamPreviewService.normalizeFriendlyName strips Media Foundation USB path', () {
+    expect(
+      WebcamPreviewService.normalizeFriendlyName(
+        r'Integrated Webcam <\\?\usb#vid_0c45&pid_671e&mi_00#6&1234&0&0000>',
+      ),
+      'Integrated Webcam',
+    );
+    expect(
+      WebcamPreviewService.normalizeFriendlyName('  Integrated Webcam  '),
+      'Integrated Webcam',
+    );
+    expect(WebcamPreviewService.normalizeFriendlyName(''), '');
+  });
+
   test('StudioViewModel handles layers, camera framing, timestamps, and recording states', () async {
     final vm = StudioViewModel(
       takesRepository: repo,

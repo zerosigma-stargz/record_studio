@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
@@ -9,6 +10,7 @@ import '../../domain/models/studio_config.dart';
 import 'ffmpeg_binary_locator.dart';
 import 'ffmpeg_command_builder.dart';
 import 'overlay_asset_generator.dart';
+import 'webcam_preview_service.dart';
 
 class CompletedRecordingResult {
   const CompletedRecordingResult({
@@ -58,6 +60,7 @@ class FfmpegRecordingService {
   String? _maskPngPath;
   String? _ringPngPath;
   String _lastStderr = '';
+  void Function(Uint8List jpegBytes)? _onLiveCameraFrame;
 
   bool get isProcessRunning => _activeProcess != null;
   bool get hasActiveSession => _activeProcess != null || _segmentPaths.isNotEmpty;
@@ -72,6 +75,7 @@ class FfmpegRecordingService {
     required DeviceLayerConfig deviceConfig,
     required CameraLayerConfig cameraConfig,
     required SoundLayerConfig soundConfig,
+    void Function(Uint8List jpegBytes)? onLiveCameraFrame,
   }) async {
     if (!environment.isAvailable) {
       throw StateError(
@@ -86,6 +90,7 @@ class FfmpegRecordingService {
     _activeDeviceConfig = deviceConfig;
     _activeCameraConfig = cameraConfig;
     _activeSoundConfig = soundConfig;
+    _onLiveCameraFrame = onLiveCameraFrame;
     _segmentPaths.clear();
     _lastStderr = '';
 
@@ -96,15 +101,28 @@ class FfmpegRecordingService {
     _sessionTempDir = sessionDir;
 
     // Resolve which real DirectShow devices exist on this Windows machine
-    _hasWebcamInput = cameraConfig.enabled &&
-        environment.videoDevices.any(
-          (d) => d.toLowerCase() == cameraConfig.deviceName.toLowerCase(),
-        );
-    if (cameraConfig.enabled && !_hasWebcamInput && environment.videoDevices.isNotEmpty) {
-      _activeCameraConfig = cameraConfig.copyWith(
-        deviceName: environment.videoDevices.first,
-      );
+    final cleanRequestedCam =
+        WebcamPreviewService.normalizeFriendlyName(cameraConfig.deviceName)
+            .toLowerCase();
+    String? matchedDshowCam;
+    if (cameraConfig.enabled && environment.videoDevices.isNotEmpty) {
+      for (final d in environment.videoDevices) {
+        final dClean = WebcamPreviewService.normalizeFriendlyName(d).toLowerCase();
+        if (cleanRequestedCam.isNotEmpty &&
+            (dClean == cleanRequestedCam ||
+                dClean.contains(cleanRequestedCam) ||
+                cleanRequestedCam.contains(dClean))) {
+          matchedDshowCam = d;
+          break;
+        }
+      }
+      matchedDshowCam ??= environment.videoDevices.first;
+    }
+    if (matchedDshowCam != null) {
+      _activeCameraConfig = cameraConfig.copyWith(deviceName: matchedDshowCam);
       _hasWebcamInput = true;
+    } else {
+      _hasWebcamInput = false;
     }
 
     _hasMicInput = soundConfig.enabled &&
@@ -296,10 +314,17 @@ class FfmpegRecordingService {
         hasWebcamInput: _hasWebcamInput,
         hasMicInput: _hasMicInput,
         hasSystemAudioInput: _hasSystemAudioInput,
+        emitLiveCameraPreviewPipe: _hasWebcamInput && _onLiveCameraFrame != null,
       );
 
       final proc = await Process.start(ffmpeg, args);
       _activeProcess = proc;
+
+      if (_hasWebcamInput && _onLiveCameraFrame != null) {
+        _attachMjpegPreviewReader(proc.stdout, _onLiveCameraFrame!);
+      } else {
+        proc.stdout.drain<void>().ignore();
+      }
 
       var exitedEarly = false;
       var earlyCode = 0;
@@ -341,6 +366,63 @@ class FfmpegRecordingService {
         'FFmpeg gagal memulai rekaman. Detail: $_lastStderr',
       );
     }
+  }
+
+  /// Parses a continuous MJPEG stream (`FF D8 ... FF D9`) from FFmpeg stdout
+  /// and delivers each complete JPEG frame to [onFrame] for live UI rendering.
+  void _attachMjpegPreviewReader(
+    Stream<List<int>> stdoutStream,
+    void Function(Uint8List jpegBytes) onFrame,
+  ) {
+    final buffer = <int>[];
+    var soiIndex = -1;
+
+    stdoutStream.listen((chunk) {
+      buffer.addAll(chunk);
+      // Cap buffer at 512 KB so malformed chunks can never grow unbounded
+      if (buffer.length > 512 * 1024) {
+        buffer.clear();
+        soiIndex = -1;
+        return;
+      }
+
+      while (buffer.length >= 4) {
+        if (soiIndex < 0) {
+          for (var i = 0; i < buffer.length - 1; i++) {
+            if (buffer[i] == 0xFF && buffer[i + 1] == 0xD8) {
+              soiIndex = i;
+              break;
+            }
+          }
+          if (soiIndex < 0) {
+            // Keep last byte in case 0xFF straddles chunk boundary
+            final last = buffer.last;
+            buffer
+              ..clear()
+              ..add(last);
+            return;
+          }
+          if (soiIndex > 0) {
+            buffer.removeRange(0, soiIndex);
+            soiIndex = 0;
+          }
+        }
+
+        var eoiIndex = -1;
+        for (var i = 2; i < buffer.length - 1; i++) {
+          if (buffer[i] == 0xFF && buffer[i + 1] == 0xD9) {
+            eoiIndex = i + 2;
+            break;
+          }
+        }
+        if (eoiIndex < 0) return;
+
+        final frame = Uint8List.fromList(buffer.sublist(0, eoiIndex));
+        buffer.removeRange(0, eoiIndex);
+        soiIndex = -1;
+        onFrame(frame);
+      }
+    }, onError: (_) {});
   }
 
   Future<void> _stopActiveSegmentGracefully() async {

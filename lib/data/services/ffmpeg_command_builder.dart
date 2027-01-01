@@ -64,6 +64,7 @@ class FfmpegCommandBuilder {
     bool hasWebcamInput = true,
     bool hasMicInput = true,
     bool hasSystemAudioInput = false,
+    bool emitLiveCameraPreviewPipe = false,
   }) {
     final preset = deviceConfig.resolutionPreset;
     final outW = preset.width;
@@ -186,12 +187,24 @@ class FfmpegCommandBuilder {
       final d = geom.diameter;
       final flip = cameraConfig.mirror ? ',hflip' : '';
 
-      // Center-crop webcam into square D×D with normalized PTS
-      filters.add(
-        '[$camIdx:v]setpts=PTS-STARTPTS,fps=$fps,'
-        'scale=$d:$d:force_original_aspect_ratio=increase,'
-        'crop=$d:$d$flip,format=rgba[cam_sq]',
-      );
+      // Center-crop webcam into square D×D with normalized PTS.
+      // When [emitLiveCameraPreviewPipe] is true, split a lightweight 12 fps
+      // MJPEG stream to stdout (`pipe:1`) so the UI Camera Circle stays LIVE
+      // throughout recording without fighting FFmpeg for the webcam device lock.
+      if (emitLiveCameraPreviewPipe) {
+        filters.add(
+          '[$camIdx:v]setpts=PTS-STARTPTS,fps=$fps,'
+          'scale=$d:$d:force_original_aspect_ratio=increase,'
+          'crop=$d:$d$flip,format=rgba,split=2[cam_sq][cam_prev_in]',
+        );
+        filters.add('[cam_prev_in]fps=12,format=yuvj420p[cam_prev]');
+      } else {
+        filters.add(
+          '[$camIdx:v]setpts=PTS-STARTPTS,fps=$fps,'
+          'scale=$d:$d:force_original_aspect_ratio=increase,'
+          'crop=$d:$d$flip,format=rgba[cam_sq]',
+        );
+      }
 
       if (maskIdx != null) {
         // Loop single static mask frame inside filter graph at exact $fps
@@ -269,6 +282,21 @@ class FfmpegCommandBuilder {
     }
 
     args.addAll(['-pix_fmt', 'yuv420p', outputPath]);
+
+    if (emitLiveCameraPreviewPipe && camIdx != null) {
+      args.addAll([
+        '-map',
+        '[cam_prev]',
+        '-c:v',
+        'mjpeg',
+        '-q:v',
+        '6',
+        '-f',
+        'mjpeg',
+        'pipe:1',
+      ]);
+    }
+
     return args;
   }
 

@@ -24,13 +24,35 @@ class WebcamPreviewService {
   bool get isPreviewReady =>
       _controller != null && _controller!.value.isInitialized;
 
+  /// Strips Windows Media Foundation symbolic link suffixes such as
+  /// `Integrated Webcam <\\?\usb#vid_0c45&pid_671e&...>` into the clean
+  /// friendly name `Integrated Webcam` so UI dropdowns and FFmpeg `dshow`
+  /// always agree on the exact same camera name.
+  static String normalizeFriendlyName(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final linkIdx = trimmed.indexOf(' <');
+    if (linkIdx > 0) {
+      return trimmed.substring(0, linkIdx).trim();
+    }
+    return trimmed;
+  }
+
   Future<List<String>> enumerateCameraNames() async {
     if (!enableNativeCamera || kIsWeb || !Platform.isWindows) {
       return const [];
     }
     try {
       _cameras = await availableCameras().timeout(const Duration(seconds: 6));
-      return _cameras.map((c) => c.name).toList();
+      final names = <String>[];
+      for (final c in _cameras) {
+        final friendly = normalizeFriendlyName(c.name);
+        if (friendly.isNotEmpty &&
+            !names.any((n) => n.toLowerCase() == friendly.toLowerCase())) {
+          names.add(friendly);
+        }
+      }
+      return names;
     } catch (e) {
       _lastError = e.toString();
       return const [];
@@ -52,9 +74,17 @@ class WebcamPreviewService {
         return false;
       }
 
-      final target = (preferredName != null && preferredName.isNotEmpty)
+      final cleanPreferred =
+          preferredName != null ? normalizeFriendlyName(preferredName) : '';
+      final target = cleanPreferred.isNotEmpty
           ? _cameras.firstWhere(
-              (c) => c.name.toLowerCase().contains(preferredName.toLowerCase()),
+              (c) {
+                final friendly = normalizeFriendlyName(c.name).toLowerCase();
+                final needle = cleanPreferred.toLowerCase();
+                return friendly == needle ||
+                    friendly.contains(needle) ||
+                    needle.contains(friendly);
+              },
               orElse: () => _cameras.first,
             )
           : _cameras.first;
