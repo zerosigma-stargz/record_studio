@@ -58,6 +58,7 @@ class FfmpegRecordingService {
   bool _hasMicInput = false;
   bool _hasSystemAudioInput = false;
   bool _useLowBandwidthWebcamSize = true;
+  bool _useMjpegWebcamCodec = true;
   String? _maskPngPath;
   String? _ringPngPath;
   String _lastStderr = '';
@@ -93,6 +94,7 @@ class FfmpegRecordingService {
     _activeSoundConfig = soundConfig;
     _onLiveCameraFrame = onLiveCameraFrame;
     _useLowBandwidthWebcamSize = true;
+    _useMjpegWebcamCodec = true;
     _segmentPaths.clear();
     _lastStderr = '';
 
@@ -318,6 +320,7 @@ class FfmpegRecordingService {
         hasSystemAudioInput: _hasSystemAudioInput,
         emitLiveCameraPreviewPipe: _hasWebcamInput && _onLiveCameraFrame != null,
         useLowBandwidthWebcamSize: _useLowBandwidthWebcamSize,
+        useMjpegWebcamCodec: _useMjpegWebcamCodec,
       );
 
       final proc = await Process.start(ffmpeg, args);
@@ -356,6 +359,11 @@ class FfmpegRecordingService {
     }
 
     var startedOk = await launchWithEncoder(_preferredEncoder);
+    if (!startedOk && _hasWebcamInput && _useMjpegWebcamCodec) {
+      // Retry without forced mjpeg in case a webcam driver only exposes raw YUYV.
+      _useMjpegWebcamCodec = false;
+      startedOk = await launchWithEncoder(_preferredEncoder);
+    }
     if (!startedOk && _hasWebcamInput && _useLowBandwidthWebcamSize) {
       // Retry without forced 640x480 in case a webcam driver rejects it.
       _useLowBandwidthWebcamSize = false;

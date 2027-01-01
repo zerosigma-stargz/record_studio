@@ -66,14 +66,18 @@ void main() {
       );
 
       final joined = args.join(' ');
-      expect(joined, contains('-use_wallclock_as_timestamps 1'));
+      expect(args.indexOf('dshow'), lessThan(args.indexOf('gdigrab')));
       expect(joined, contains('-f gdigrab'));
       expect(joined, contains('-i desktop'));
+      expect(joined, contains('-vcodec mjpeg'));
       expect(joined, contains('-rtbufsize 200M'));
       expect(joined, contains('-video_size 640x480'));
+      expect(joined, contains('-audio_buffer_size 50'));
       expect(joined, contains('-i video=Integrated Webcam'));
       expect(joined, contains('-i audio=Microphone (Realtek(R) Audio)'));
       expect(joined, contains('-i audio=Stereo Mix (Realtek(R) Audio)'));
+      expect(joined, contains('-loop 1'));
+      expect(joined, contains('aresample=async=1'));
       expect(joined, contains('flags=fast_bilinear'));
       expect(joined, contains('alphamerge'));
       expect(joined, contains('hflip'));
@@ -102,7 +106,7 @@ void main() {
       expect(args, contains('libx264'));
     });
 
-    test('emits live 12fps MJPEG preview pipe when emitLiveCameraPreviewPipe is true', () {
+    test('emits live 15fps MJPEG preview pipe when emitLiveCameraPreviewPipe is true', () {
       final args = builder.buildRecordingSegmentArgs(
         source: primaryDisplay,
         deviceConfig: const DeviceLayerConfig(),
@@ -122,9 +126,37 @@ void main() {
 
       final joined = args.join(' ');
       expect(joined, contains('split=2[cam_sq][cam_prev_in]'));
-      expect(joined, contains('fps=8,scale=160:160:flags=fast_bilinear,format=yuvj420p[cam_prev]'));
-      expect(joined, contains('-map [cam_prev] -c:v mjpeg -q:v 8 -max_muxing_queue_size 256 -f mjpeg pipe:1'));
+      expect(joined, contains('fps=15,scale=180:180:flags=fast_bilinear,format=yuvj420p[cam_prev]'));
+      expect(joined, contains('-map [cam_prev] -c:v mjpeg -q:v 7 -max_muxing_queue_size 256 -f mjpeg pipe:1'));
       expect(args.last, 'pipe:1');
+    });
+
+    test('uses libx264 ultrafast zerolatency for AMD live capture while preserving h264_amf for export', () {
+      final liveArgs = builder.buildRecordingSegmentArgs(
+        source: primaryDisplay,
+        deviceConfig: const DeviceLayerConfig(),
+        cameraConfig: const CameraLayerConfig(enabled: false),
+        soundConfig: const SoundLayerConfig(enabled: false),
+        outputPath: r'C:\temp\amd_live.mkv',
+        preferredEncoder: 'h264_amf',
+        hasWebcamInput: false,
+        hasMicInput: false,
+        hasSystemAudioInput: false,
+      );
+      expect(liveArgs.join(' '), contains('-c:v libx264 -preset ultrafast -tune zerolatency'));
+
+      final exportArgs = builder.buildExportArgs(
+        inputPath: r'C:\temp\amd_live.mkv',
+        outputPath: r'C:\temp\amd_export.mp4',
+        settings: const ExportSettings(
+          title: 'AMD Export',
+          container: ExportContainerFormat.mp4,
+          fastMode: true,
+          trimEndSeconds: 10,
+        ),
+        preferredEncoder: 'h264_amf',
+      );
+      expect(exportArgs.join(' '), contains('-c:v h264_amf'));
     });
 
     test('computes Camera Circle overlay geometry cleanly for all anchors and free drag', () {

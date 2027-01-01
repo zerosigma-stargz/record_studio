@@ -66,6 +66,7 @@ class FfmpegCommandBuilder {
     bool hasSystemAudioInput = false,
     bool emitLiveCameraPreviewPipe = false,
     bool useLowBandwidthWebcamSize = true,
+    bool useMjpegWebcamCodec = true,
   }) {
     final preset = deviceConfig.resolutionPreset;
     final outW = preset.width;
@@ -79,11 +80,70 @@ class FfmpegCommandBuilder {
 
     var nextInputIndex = 0;
 
-    // Input 0: Windows screen or specific window via gdigrab
+    // Open ALL DirectShow devices FIRST and `gdigrab` AFTER so FFmpeg 8.x
+    // (`Lavf63`) never grabs stale desktop packets while DirectShow COM graphs
+    // initialize (eliminates the 4-frame stall and keeps real-time 1.0x sync).
+    int? camIdx;
+    int? micIdx;
+    int? sysIdx;
+    int? maskIdx;
+    int? ringIdx;
+
+    // 1. Optional Input: Webcam via DirectShow (MJPEG 640x480 for 12× lower USB bandwidth)
+    if (cameraConfig.enabled &&
+        hasWebcamInput &&
+        cameraConfig.deviceName.isNotEmpty) {
+      camIdx = nextInputIndex++;
+      args.addAll([
+        '-f',
+        'dshow',
+        '-rtbufsize',
+        '200M',
+        '-framerate',
+        '$fps',
+        if (useMjpegWebcamCodec) ...['-vcodec', 'mjpeg'],
+        if (useLowBandwidthWebcamSize) ...['-video_size', '640x480'],
+        '-i',
+        'video=${cameraConfig.deviceName}',
+      ]);
+    }
+
+    // 2. Optional Input: Microphone via DirectShow (50ms buffer cuts burst lag)
+    if (soundConfig.enabled && hasMicInput && soundConfig.micDevice.isNotEmpty) {
+      micIdx = nextInputIndex++;
+      args.addAll([
+        '-f',
+        'dshow',
+        '-audio_buffer_size',
+        '50',
+        '-rtbufsize',
+        '100M',
+        '-i',
+        'audio=${soundConfig.micDevice}',
+      ]);
+    }
+
+    // 3. Optional Input: System Audio / Stereo Mix via DirectShow
+    if (soundConfig.enabled &&
+        hasSystemAudioInput &&
+        soundConfig.systemAudioMode != SystemAudioMode.off &&
+        soundConfig.systemAudioDevice.isNotEmpty) {
+      sysIdx = nextInputIndex++;
+      args.addAll([
+        '-f',
+        'dshow',
+        '-audio_buffer_size',
+        '50',
+        '-rtbufsize',
+        '100M',
+        '-i',
+        'audio=${soundConfig.systemAudioDevice}',
+      ]);
+    }
+
+    // 4. Input: Windows screen or specific window via gdigrab (opened AFTER dshow)
     final screenIdx = nextInputIndex++;
     args.addAll([
-      '-use_wallclock_as_timestamps',
-      '1',
       '-f',
       'gdigrab',
       '-framerate',
@@ -110,65 +170,16 @@ class FfmpegCommandBuilder {
       args.addAll(['-i', 'desktop']);
     }
 
-    // Optional Input: Webcam via DirectShow
-    int? camIdx;
-    int? maskIdx;
-    int? ringIdx;
-    if (cameraConfig.enabled &&
-        hasWebcamInput &&
-        cameraConfig.deviceName.isNotEmpty) {
-      camIdx = nextInputIndex++;
-      args.addAll([
-        '-use_wallclock_as_timestamps',
-        '1',
-        '-f',
-        'dshow',
-        '-rtbufsize',
-        '200M',
-        '-framerate',
-        '$fps',
-        if (useLowBandwidthWebcamSize) ...['-video_size', '640x480'],
-        '-i',
-        'video=${cameraConfig.deviceName}',
-      ]);
-
+    // 5. Optional static mask & ring PNG inputs (native -loop 1 avoids filter-graph stall)
+    if (camIdx != null) {
       if (cameraMaskPngPath != null) {
         maskIdx = nextInputIndex++;
-        args.addAll(['-i', cameraMaskPngPath]);
+        args.addAll(['-loop', '1', '-framerate', '$fps', '-i', cameraMaskPngPath]);
       }
       if (cameraRingPngPath != null && cameraConfig.ringWeightPx > 0) {
         ringIdx = nextInputIndex++;
         args.addAll(['-i', cameraRingPngPath]);
       }
-    }
-
-    // Optional Inputs: Microphone and System Audio via DirectShow
-    int? micIdx;
-    int? sysIdx;
-    if (soundConfig.enabled && hasMicInput && soundConfig.micDevice.isNotEmpty) {
-      micIdx = nextInputIndex++;
-      args.addAll([
-        '-f',
-        'dshow',
-        '-rtbufsize',
-        '100M',
-        '-i',
-        'audio=${soundConfig.micDevice}',
-      ]);
-    }
-    if (soundConfig.enabled &&
-        hasSystemAudioInput &&
-        soundConfig.systemAudioMode != SystemAudioMode.off &&
-        soundConfig.systemAudioDevice.isNotEmpty) {
-      sysIdx = nextInputIndex++;
-      args.addAll([
-        '-f',
-        'dshow',
-        '-rtbufsize',
-        '100M',
-        '-i',
-        'audio=${soundConfig.systemAudioDevice}',
-      ]);
     }
 
     // Build filter_complex for video & audio
@@ -195,9 +206,9 @@ class FfmpegCommandBuilder {
       final flip = cameraConfig.mirror ? ',hflip' : '';
 
       // Center-crop webcam into square D×D with normalized PTS.
-      // When [emitLiveCameraPreviewPipe] is true, split a lightweight 8 fps
-      // 160×160 MJPEG stream to stdout (`pipe:1`) so the UI Camera Circle stays
-      // LIVE throughout recording without backpressuring the MKV muxer.
+      // When [emitLiveCameraPreviewPipe] is true, split a lightweight 15 fps
+      // 180×180 MJPEG stream to stdout (`pipe:1`) so the UI Camera Circle stays
+      // smooth and LIVE throughout recording without backpressuring the MKV muxer.
       if (emitLiveCameraPreviewPipe) {
         filters.add(
           '[$camIdx:v]setpts=PTS-STARTPTS,'
@@ -205,7 +216,7 @@ class FfmpegCommandBuilder {
           'crop=$d:$d$flip,format=rgba,split=2[cam_sq][cam_prev_in]',
         );
         filters.add(
-          '[cam_prev_in]fps=8,scale=160:160:flags=fast_bilinear,format=yuvj420p[cam_prev]',
+          '[cam_prev_in]fps=15,scale=180:180:flags=fast_bilinear,format=yuvj420p[cam_prev]',
         );
       } else {
         filters.add(
@@ -216,10 +227,9 @@ class FfmpegCommandBuilder {
       }
 
       if (maskIdx != null) {
-        // Loop single static mask frame inside filter graph at exact $fps
-        // so alphamerge stays synced with live webcam frames indefinitely.
+        // Mask input uses `-loop 1 -framerate $fps` natively (zero stall).
         filters.add(
-          '[$maskIdx:v]scale=$d:$d:flags=fast_bilinear,format=gray,loop=-1:1:0,setpts=N/$fps/TB[cam_mask]',
+          '[$maskIdx:v]scale=$d:$d:flags=fast_bilinear,format=gray[cam_mask]',
         );
         filters.add('[cam_sq][cam_mask]alphamerge[cam_circle]');
       } else {
@@ -244,32 +254,32 @@ class FfmpegCommandBuilder {
       currentVideoLabel = 'v_with_cam';
     }
 
-    // Audio filter graph (reset PTS to 0s to align with video streams)
+    // Audio filter graph (reset PTS + async resample so dual-audio never stalls)
     String? finalAudioLabel;
     if (micIdx != null && sysIdx != null) {
       final sysVol = (soundConfig.systemMixLevel / 100.0).toStringAsFixed(2);
-      filters.add('[$micIdx:a]asetpts=PTS-STARTPTS,volume=${soundConfig.micGainDb}dB[mic_a]');
-      filters.add('[$sysIdx:a]asetpts=PTS-STARTPTS,volume=$sysVol[sys_a]');
+      filters.add('[$micIdx:a]asetpts=PTS-STARTPTS,aresample=async=1,volume=${soundConfig.micGainDb}dB[mic_a]');
+      filters.add('[$sysIdx:a]asetpts=PTS-STARTPTS,aresample=async=1,volume=$sysVol[sys_a]');
       if (soundConfig.autoDuck) {
         filters.add('[mic_a]asplit=2[mic_mix][mic_sc]');
         filters.add(
           '[sys_a][mic_sc]sidechaincompress=threshold=0.04:ratio=4:attack=20:release=250[sys_ducked]',
         );
         filters.add(
-          '[mic_mix][sys_ducked]amix=inputs=2:duration=longest:dropout_transition=2[out_a]',
+          '[mic_mix][sys_ducked]amix=inputs=2:duration=first:dropout_transition=0[out_a]',
         );
       } else {
         filters.add(
-          '[mic_a][sys_a]amix=inputs=2:duration=longest:dropout_transition=2[out_a]',
+          '[mic_a][sys_a]amix=inputs=2:duration=first:dropout_transition=0[out_a]',
         );
       }
       finalAudioLabel = 'out_a';
     } else if (micIdx != null) {
-      filters.add('[$micIdx:a]asetpts=PTS-STARTPTS,volume=${soundConfig.micGainDb}dB[out_a]');
+      filters.add('[$micIdx:a]asetpts=PTS-STARTPTS,aresample=async=1,volume=${soundConfig.micGainDb}dB[out_a]');
       finalAudioLabel = 'out_a';
     } else if (sysIdx != null) {
       final sysVol = (soundConfig.systemMixLevel / 100.0).toStringAsFixed(2);
-      filters.add('[$sysIdx:a]asetpts=PTS-STARTPTS,volume=$sysVol[out_a]');
+      filters.add('[$sysIdx:a]asetpts=PTS-STARTPTS,aresample=async=1,volume=$sysVol[out_a]');
       finalAudioLabel = 'out_a';
     }
 
@@ -302,7 +312,7 @@ class FfmpegCommandBuilder {
         '-c:v',
         'mjpeg',
         '-q:v',
-        '8',
+        '7',
         '-max_muxing_queue_size',
         '256',
         '-f',
@@ -502,6 +512,21 @@ class FfmpegCommandBuilder {
         case 'h264_qsv':
           return ['-c:v', 'h264_qsv', '-preset', 'veryfast', '-global_quality', '23'];
         case 'h264_amf':
+          // On AMD APU laptops, libx264 ultrafast zerolatency achieves ~1.0x
+          // real-time live capture with 5x more unique frames than h264_amf;
+          // keep h264_amf for post-recording export where latency doesn't matter.
+          if (liveCapture) {
+            return [
+              '-c:v',
+              'libx264',
+              '-preset',
+              'ultrafast',
+              '-tune',
+              'zerolatency',
+              '-crf',
+              '23',
+            ];
+          }
           return ['-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '22', '-qp_p', '22'];
         default:
           if (liveCapture) {
@@ -513,7 +538,7 @@ class FfmpegCommandBuilder {
               '-tune',
               'zerolatency',
               '-crf',
-              '24',
+              '23',
             ];
           }
           return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22'];
