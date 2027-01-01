@@ -65,6 +65,7 @@ class FfmpegCommandBuilder {
     bool hasMicInput = true,
     bool hasSystemAudioInput = false,
     bool emitLiveCameraPreviewPipe = false,
+    bool useLowBandwidthWebcamSize = true,
   }) {
     final preset = deviceConfig.resolutionPreset;
     final outW = preset.width;
@@ -81,6 +82,8 @@ class FfmpegCommandBuilder {
     // Input 0: Windows screen or specific window via gdigrab
     final screenIdx = nextInputIndex++;
     args.addAll([
+      '-use_wallclock_as_timestamps',
+      '1',
       '-f',
       'gdigrab',
       '-framerate',
@@ -116,12 +119,15 @@ class FfmpegCommandBuilder {
         cameraConfig.deviceName.isNotEmpty) {
       camIdx = nextInputIndex++;
       args.addAll([
+        '-use_wallclock_as_timestamps',
+        '1',
         '-f',
         'dshow',
         '-rtbufsize',
-        '100M',
+        '200M',
         '-framerate',
         '$fps',
+        if (useLowBandwidthWebcamSize) ...['-video_size', '640x480'],
         '-i',
         'video=${cameraConfig.deviceName}',
       ]);
@@ -145,7 +151,7 @@ class FfmpegCommandBuilder {
         '-f',
         'dshow',
         '-rtbufsize',
-        '50M',
+        '100M',
         '-i',
         'audio=${soundConfig.micDevice}',
       ]);
@@ -159,7 +165,7 @@ class FfmpegCommandBuilder {
         '-f',
         'dshow',
         '-rtbufsize',
-        '50M',
+        '100M',
         '-i',
         'audio=${soundConfig.systemAudioDevice}',
       ]);
@@ -170,9 +176,10 @@ class FfmpegCommandBuilder {
 
     // Base screen scaling with PTS reset to 0s so gdigrab (Unix epoch clock),
     // dshow (system uptime clock), and static overlay PNGs stay in lockstep.
+    // Let output `-fps_mode cfr -r $fps` enforce exact 1:1 wall-clock duration.
     filters.add(
-      '[$screenIdx:v]setpts=PTS-STARTPTS,fps=$fps,'
-      'scale=$outW:$outH:force_original_aspect_ratio=decrease,'
+      '[$screenIdx:v]setpts=PTS-STARTPTS,'
+      'scale=$outW:$outH:force_original_aspect_ratio=decrease:flags=fast_bilinear,'
       'pad=$outW:$outH:(ow-iw)/2:(oh-ih)/2:color=#120D0B,setsar=1[base_v]',
     );
 
@@ -188,20 +195,22 @@ class FfmpegCommandBuilder {
       final flip = cameraConfig.mirror ? ',hflip' : '';
 
       // Center-crop webcam into square D×D with normalized PTS.
-      // When [emitLiveCameraPreviewPipe] is true, split a lightweight 12 fps
-      // MJPEG stream to stdout (`pipe:1`) so the UI Camera Circle stays LIVE
-      // throughout recording without fighting FFmpeg for the webcam device lock.
+      // When [emitLiveCameraPreviewPipe] is true, split a lightweight 8 fps
+      // 160×160 MJPEG stream to stdout (`pipe:1`) so the UI Camera Circle stays
+      // LIVE throughout recording without backpressuring the MKV muxer.
       if (emitLiveCameraPreviewPipe) {
         filters.add(
-          '[$camIdx:v]setpts=PTS-STARTPTS,fps=$fps,'
-          'scale=$d:$d:force_original_aspect_ratio=increase,'
+          '[$camIdx:v]setpts=PTS-STARTPTS,'
+          'scale=$d:$d:force_original_aspect_ratio=increase:flags=fast_bilinear,'
           'crop=$d:$d$flip,format=rgba,split=2[cam_sq][cam_prev_in]',
         );
-        filters.add('[cam_prev_in]fps=12,format=yuvj420p[cam_prev]');
+        filters.add(
+          '[cam_prev_in]fps=8,scale=160:160:flags=fast_bilinear,format=yuvj420p[cam_prev]',
+        );
       } else {
         filters.add(
-          '[$camIdx:v]setpts=PTS-STARTPTS,fps=$fps,'
-          'scale=$d:$d:force_original_aspect_ratio=increase,'
+          '[$camIdx:v]setpts=PTS-STARTPTS,'
+          'scale=$d:$d:force_original_aspect_ratio=increase:flags=fast_bilinear,'
           'crop=$d:$d$flip,format=rgba[cam_sq]',
         );
       }
@@ -210,7 +219,7 @@ class FfmpegCommandBuilder {
         // Loop single static mask frame inside filter graph at exact $fps
         // so alphamerge stays synced with live webcam frames indefinitely.
         filters.add(
-          '[$maskIdx:v]scale=$d:$d,format=gray,loop=-1:1:0,setpts=N/$fps/TB[cam_mask]',
+          '[$maskIdx:v]scale=$d:$d:flags=fast_bilinear,format=gray,loop=-1:1:0,setpts=N/$fps/TB[cam_mask]',
         );
         filters.add('[cam_sq][cam_mask]alphamerge[cam_circle]');
       } else {
@@ -221,7 +230,7 @@ class FfmpegCommandBuilder {
       // running a second full-canvas overlay pass), then single YUV420 overlay.
       var camOverlayInput = 'cam_circle';
       if (ringIdx != null) {
-        filters.add('[$ringIdx:v]scale=$d:$d,format=rgba[cam_ring]');
+        filters.add('[$ringIdx:v]scale=$d:$d:flags=fast_bilinear,format=rgba[cam_ring]');
         filters.add(
           '[cam_circle][cam_ring]overlay=0:0:eof_action=repeat[cam_framed]',
         );
@@ -270,11 +279,14 @@ class FfmpegCommandBuilder {
       args.addAll(['-map', '[$finalAudioLabel]']);
     }
 
-    // Fast live capture encoding (low CPU overhead)
+    // Fast live capture encoding (constant frame rate & large mux queue to
+    // guarantee 1:1 real-time duration without drops or cross-output stalls).
+    args.addAll(['-fps_mode', 'cfr', '-r', '$fps', '-max_muxing_queue_size', '1024']);
     args.addAll(_videoEncoderArgs(
       preferredEncoder: preferredEncoder,
       fastMode: true,
       container: ExportContainerFormat.mkv,
+      liveCapture: true,
     ));
 
     if (finalAudioLabel != null) {
@@ -290,7 +302,9 @@ class FfmpegCommandBuilder {
         '-c:v',
         'mjpeg',
         '-q:v',
-        '6',
+        '8',
+        '-max_muxing_queue_size',
+        '256',
         '-f',
         'mjpeg',
         'pipe:1',
@@ -466,6 +480,7 @@ class FfmpegCommandBuilder {
     required String preferredEncoder,
     required bool fastMode,
     required ExportContainerFormat container,
+    bool liveCapture = false,
   }) {
     if (container == ExportContainerFormat.webm) {
       return [
@@ -489,6 +504,18 @@ class FfmpegCommandBuilder {
         case 'h264_amf':
           return ['-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '22', '-qp_p', '22'];
         default:
+          if (liveCapture) {
+            return [
+              '-c:v',
+              'libx264',
+              '-preset',
+              'ultrafast',
+              '-tune',
+              'zerolatency',
+              '-crf',
+              '24',
+            ];
+          }
           return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22'];
       }
     }

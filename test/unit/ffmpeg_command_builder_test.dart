@@ -66,15 +66,21 @@ void main() {
       );
 
       final joined = args.join(' ');
+      expect(joined, contains('-use_wallclock_as_timestamps 1'));
       expect(joined, contains('-f gdigrab'));
       expect(joined, contains('-i desktop'));
+      expect(joined, contains('-rtbufsize 200M'));
+      expect(joined, contains('-video_size 640x480'));
       expect(joined, contains('-i video=Integrated Webcam'));
       expect(joined, contains('-i audio=Microphone (Realtek(R) Audio)'));
       expect(joined, contains('-i audio=Stereo Mix (Realtek(R) Audio)'));
+      expect(joined, contains('flags=fast_bilinear'));
       expect(joined, contains('alphamerge'));
       expect(joined, contains('hflip'));
       expect(joined, contains('sidechaincompress'));
       expect(joined, contains('volume=3dB'));
+      expect(joined, contains('-fps_mode cfr'));
+      expect(joined, contains('-max_muxing_queue_size 1024'));
       expect(joined, contains('-c:v h264_nvenc'));
       expect(args.last, r'C:\temp\seg_000.mkv');
     });
@@ -116,8 +122,8 @@ void main() {
 
       final joined = args.join(' ');
       expect(joined, contains('split=2[cam_sq][cam_prev_in]'));
-      expect(joined, contains('[cam_prev_in]fps=12,format=yuvj420p[cam_prev]'));
-      expect(joined, contains('-map [cam_prev] -c:v mjpeg -q:v 6 -f mjpeg pipe:1'));
+      expect(joined, contains('fps=8,scale=160:160:flags=fast_bilinear,format=yuvj420p[cam_prev]'));
+      expect(joined, contains('-map [cam_prev] -c:v mjpeg -q:v 8 -max_muxing_queue_size 256 -f mjpeg pipe:1'));
       expect(args.last, 'pipe:1');
     });
 

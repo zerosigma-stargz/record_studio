@@ -57,6 +57,7 @@ class FfmpegRecordingService {
   bool _hasWebcamInput = false;
   bool _hasMicInput = false;
   bool _hasSystemAudioInput = false;
+  bool _useLowBandwidthWebcamSize = true;
   String? _maskPngPath;
   String? _ringPngPath;
   String _lastStderr = '';
@@ -91,6 +92,7 @@ class FfmpegRecordingService {
     _activeCameraConfig = cameraConfig;
     _activeSoundConfig = soundConfig;
     _onLiveCameraFrame = onLiveCameraFrame;
+    _useLowBandwidthWebcamSize = true;
     _segmentPaths.clear();
     _lastStderr = '';
 
@@ -315,6 +317,7 @@ class FfmpegRecordingService {
         hasMicInput: _hasMicInput,
         hasSystemAudioInput: _hasSystemAudioInput,
         emitLiveCameraPreviewPipe: _hasWebcamInput && _onLiveCameraFrame != null,
+        useLowBandwidthWebcamSize: _useLowBandwidthWebcamSize,
       );
 
       final proc = await Process.start(ffmpeg, args);
@@ -352,7 +355,12 @@ class FfmpegRecordingService {
       return !exitedEarly || earlyCode == 0;
     }
 
-    final startedOk = await launchWithEncoder(_preferredEncoder);
+    var startedOk = await launchWithEncoder(_preferredEncoder);
+    if (!startedOk && _hasWebcamInput && _useLowBandwidthWebcamSize) {
+      // Retry without forced 640x480 in case a webcam driver rejects it.
+      _useLowBandwidthWebcamSize = false;
+      startedOk = await launchWithEncoder(_preferredEncoder);
+    }
     if (!startedOk && _preferredEncoder != 'libx264') {
       _preferredEncoder = 'libx264';
       final fallbackOk = await launchWithEncoder('libx264');
@@ -436,7 +444,7 @@ class FfmpegRecordingService {
     } catch (_) {}
 
     try {
-      await proc.exitCode.timeout(const Duration(seconds: 4));
+      await proc.exitCode.timeout(const Duration(seconds: 10));
     } on TimeoutException {
       proc.kill(ProcessSignal.sigterm);
       await proc.exitCode.timeout(
