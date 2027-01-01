@@ -67,15 +67,20 @@ class FfmpegCommandBuilder {
     bool emitLiveCameraPreviewPipe = false,
     bool useLowBandwidthWebcamSize = true,
     bool useMjpegWebcamCodec = true,
+    bool useDdagrab = false,
   }) {
     final preset = deviceConfig.resolutionPreset;
     final outW = preset.width;
     final outH = preset.height;
     final fps = preset.fps;
+    final ddagrabActive =
+        useDdagrab && source.category == CaptureSourceCategory.display;
 
     final args = <String>[
       '-hide_banner',
       '-y',
+      '-stdin',
+      if (ddagrabActive) ...['-init_hw_device', 'd3d11va'],
     ];
 
     var nextInputIndex = 0;
@@ -90,6 +95,7 @@ class FfmpegCommandBuilder {
     int? ringIdx;
 
     // 1. Optional Input: Webcam via DirectShow (MJPEG 640x480 for 12× lower USB bandwidth)
+    // Keep `-framerate 30` so UVC webcams exposing only 30fps never fail open.
     if (cameraConfig.enabled &&
         hasWebcamInput &&
         cameraConfig.deviceName.isNotEmpty) {
@@ -100,7 +106,7 @@ class FfmpegCommandBuilder {
         '-rtbufsize',
         '200M',
         '-framerate',
-        '$fps',
+        '30',
         if (useMjpegWebcamCodec) ...['-vcodec', 'mjpeg'],
         if (useLowBandwidthWebcamSize) ...['-video_size', '640x480'],
         '-i',
@@ -141,33 +147,36 @@ class FfmpegCommandBuilder {
       ]);
     }
 
-    // 4. Input: Windows screen or specific window via gdigrab (opened AFTER dshow)
-    final screenIdx = nextInputIndex++;
-    args.addAll([
-      '-f',
-      'gdigrab',
-      '-framerate',
-      '$fps',
-      '-draw_mouse',
-      '1',
-    ]);
+    // 4. Input: Windows screen or specific window via gdigrab (when ddagrab is not active)
+    int? screenIdx;
+    if (!ddagrabActive) {
+      screenIdx = nextInputIndex++;
+      args.addAll([
+        '-f',
+        'gdigrab',
+        '-framerate',
+        '$fps',
+        '-draw_mouse',
+        '1',
+      ]);
 
-    if (source.category == CaptureSourceCategory.window &&
-        source.windowTitle != null &&
-        source.windowTitle!.isNotEmpty) {
-      args.addAll(['-i', 'title=${source.windowTitle}']);
-    } else {
-      if (source.width > 0 && source.height > 0) {
-        args.addAll([
-          '-offset_x',
-          '${source.offsetX}',
-          '-offset_y',
-          '${source.offsetY}',
-          '-video_size',
-          '${source.width}x${source.height}',
-        ]);
+      if (source.category == CaptureSourceCategory.window &&
+          source.windowTitle != null &&
+          source.windowTitle!.isNotEmpty) {
+        args.addAll(['-i', 'title=${source.windowTitle}']);
+      } else {
+        if (source.width > 0 && source.height > 0) {
+          args.addAll([
+            '-offset_x',
+            '${source.offsetX}',
+            '-offset_y',
+            '${source.offsetY}',
+            '-video_size',
+            '${source.width}x${source.height}',
+          ]);
+        }
+        args.addAll(['-i', 'desktop']);
       }
-      args.addAll(['-i', 'desktop']);
     }
 
     // 5. Optional static mask & ring PNG inputs (native -loop 1 avoids filter-graph stall)
@@ -185,14 +194,27 @@ class FfmpegCommandBuilder {
     // Build filter_complex for video & audio
     final filters = <String>[];
 
-    // Base screen scaling with PTS reset to 0s so gdigrab (Unix epoch clock),
-    // dshow (system uptime clock), and static overlay PNGs stay in lockstep.
-    // Let output `-fps_mode cfr -r $fps` enforce exact 1:1 wall-clock duration.
-    filters.add(
-      '[$screenIdx:v]setpts=PTS-STARTPTS,'
-      'scale=$outW:$outH:force_original_aspect_ratio=decrease:flags=fast_bilinear,'
-      'pad=$outW:$outH:(ow-iw)/2:(oh-ih)/2:color=#120D0B,setsar=1[base_v]',
-    );
+    // Base screen scaling with pre-overlay `fps=$fps` and `format=yuv420p` so
+    // the webcam overlay ticks smoothly at constant cadence even when the
+    // desktop underneath is static.
+    if (ddagrabActive) {
+      final outputIdx = source.isPrimary
+          ? 0
+          : ((int.tryParse(source.id.replaceFirst('display-', '')) ?? 1) - 1)
+              .clamp(0, 7);
+      filters.add(
+        'ddagrab=output_idx=$outputIdx:framerate=$fps:draw_mouse=1,'
+        'hwdownload,format=bgra,setpts=PTS-STARTPTS,fps=$fps,'
+        'scale=$outW:$outH:force_original_aspect_ratio=decrease:flags=fast_bilinear,'
+        'pad=$outW:$outH:(ow-iw)/2:(oh-ih)/2:color=#120D0B,setsar=1,format=yuv420p[base_v]',
+      );
+    } else {
+      filters.add(
+        '[$screenIdx:v]setpts=PTS-STARTPTS,fps=$fps,'
+        'scale=$outW:$outH:force_original_aspect_ratio=decrease:flags=fast_bilinear,'
+        'pad=$outW:$outH:(ow-iw)/2:(oh-ih)/2:color=#120D0B,setsar=1,format=yuv420p[base_v]',
+      );
+    }
 
     var currentVideoLabel = 'base_v';
 
@@ -322,6 +344,23 @@ class FfmpegCommandBuilder {
     }
 
     return args;
+  }
+
+  /// Builds FFmpeg CLI arguments to losslessly remux an MKV file and rebuild
+  /// missing duration/seek metadata (`Cues` index) if a trailer was incomplete.
+  List<String> buildRemuxArgs({
+    required String inputPath,
+    required String outputPath,
+  }) {
+    return [
+      '-hide_banner',
+      '-y',
+      '-i',
+      inputPath,
+      '-c',
+      'copy',
+      outputPath,
+    ];
   }
 
   /// Builds FFmpeg CLI arguments to losslessly concatenate pause/resume `.mkv` segments.

@@ -59,6 +59,7 @@ class FfmpegRecordingService {
   bool _hasSystemAudioInput = false;
   bool _useLowBandwidthWebcamSize = true;
   bool _useMjpegWebcamCodec = true;
+  bool _useDdagrab = true;
   String? _maskPngPath;
   String? _ringPngPath;
   String _lastStderr = '';
@@ -95,6 +96,7 @@ class FfmpegRecordingService {
     _onLiveCameraFrame = onLiveCameraFrame;
     _useLowBandwidthWebcamSize = true;
     _useMjpegWebcamCodec = true;
+    _useDdagrab = source.category == CaptureSourceCategory.display;
     _segmentPaths.clear();
     _lastStderr = '';
 
@@ -249,9 +251,33 @@ class FfmpegRecordingService {
       }
     } catch (_) {}
 
-    final finalFile = File(finalVideoPath);
+    var finalFile = File(finalVideoPath);
+    var probedDuration = await _probeDurationSeconds(finalVideoPath);
+
+    // If the MKV trailer/duration index is missing or incomplete, run a fast
+    // lossless remux so Post-Recording Preview & Export displays 1:1 playback.
+    if (probedDuration == null && ffmpeg != null) {
+      final repairedPath = p.join(rawOutputRoot.path, '${takeFileStem}_fixed.mkv');
+      final remuxArgs = _commandBuilder.buildRemuxArgs(
+        inputPath: finalVideoPath,
+        outputPath: repairedPath,
+      );
+      final remuxRes = await Process.run(ffmpeg, remuxArgs);
+      final repairedFile = File(repairedPath);
+      if (remuxRes.exitCode == 0 &&
+          await repairedFile.exists() &&
+          await repairedFile.length() > 0) {
+        if (await finalFile.exists()) {
+          await finalFile.delete();
+        }
+        finalFile = await repairedFile.rename(finalVideoPath);
+        probedDuration = await _probeDurationSeconds(finalVideoPath);
+      } else if (await repairedFile.exists()) {
+        await repairedFile.delete();
+      }
+    }
+
     final sizeBytes = await finalFile.exists() ? await finalFile.length() : 0;
-    final probedDuration = await _probeDurationSeconds(finalVideoPath);
     _segmentPaths.clear();
 
     return CompletedRecordingResult(
@@ -321,6 +347,7 @@ class FfmpegRecordingService {
         emitLiveCameraPreviewPipe: _hasWebcamInput && _onLiveCameraFrame != null,
         useLowBandwidthWebcamSize: _useLowBandwidthWebcamSize,
         useMjpegWebcamCodec: _useMjpegWebcamCodec,
+        useDdagrab: _useDdagrab,
       );
 
       final proc = await Process.start(ffmpeg, args);
@@ -359,6 +386,11 @@ class FfmpegRecordingService {
     }
 
     var startedOk = await launchWithEncoder(_preferredEncoder);
+    if (!startedOk && _useDdagrab) {
+      // Fall back to gdigrab if Desktop Duplication API is unavailable.
+      _useDdagrab = false;
+      startedOk = await launchWithEncoder(_preferredEncoder);
+    }
     if (!startedOk && _hasWebcamInput && _useMjpegWebcamCodec) {
       // Retry without forced mjpeg in case a webcam driver only exposes raw YUYV.
       _useMjpegWebcamCodec = false;
@@ -447,12 +479,13 @@ class FfmpegRecordingService {
     if (proc == null) return;
 
     try {
-      proc.stdin.writeln('q');
+      proc.stdin.write('q\n');
       await proc.stdin.flush();
+      await proc.stdin.close();
     } catch (_) {}
 
     try {
-      await proc.exitCode.timeout(const Duration(seconds: 10));
+      await proc.exitCode.timeout(const Duration(seconds: 12));
     } on TimeoutException {
       proc.kill(ProcessSignal.sigterm);
       await proc.exitCode.timeout(

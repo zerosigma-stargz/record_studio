@@ -44,7 +44,7 @@ enum CaptureRegion {
 }
 
 enum CaptureResolutionPreset {
-  hd720('720P · 30 FPS', '720p HD · 30 fps (Ringan)', 1280, 720, 30),
+  hd720('720P · 24 FPS', '720p HD · 24 fps (Smooth & Ringan)', 1280, 720, 24),
   fhd1080('1080P · 30 FPS', '1080p Full HD · 30 fps', 1920, 1080, 30),
   sd480('480P · 24 FPS', '480p SD · 24 fps (Hemat CPU)', 854, 480, 24);
 

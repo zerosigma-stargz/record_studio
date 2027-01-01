@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -378,93 +379,6 @@ class _DraggableCameraCircle extends StatelessWidget {
         top = (camera.normalizedY * maxTop).clamp(8.0, maxTop);
     }
 
-    Widget feed;
-    var alreadyMirroredByFfmpeg = false;
-    final ctrl = viewModel.cameraController;
-    final liveRecFrame = viewModel.liveRecordingCameraFrame;
-    if (ctrl != null && ctrl.value.isInitialized) {
-      final previewSize = ctrl.value.previewSize;
-      // On Windows desktop webcams, the native sensor texture is landscape
-      // (width >= height). Render `ctrl.buildPreview()` directly instead of
-      // `CameraPreview(ctrl)` because `CameraPreview` defaults to portraitUp
-      // on desktop and inverts aspectRatio (1 / ratio), squishing faces.
-      final rawW = previewSize?.width ?? 640.0;
-      final rawH = previewSize?.height ?? 480.0;
-      final naturalW = rawW > 0 && rawH > 0 ? math.max(rawW, rawH) : 640.0;
-      final naturalH = rawW > 0 && rawH > 0 ? math.min(rawW, rawH) : 480.0;
-      feed = FittedBox(
-        fit: BoxFit.cover,
-        clipBehavior: Clip.hardEdge,
-        child: SizedBox(
-          width: naturalW,
-          height: naturalH,
-          child: ctrl.buildPreview(),
-        ),
-      );
-    } else if (liveRecFrame != null && liveRecFrame.isNotEmpty) {
-      // Live MJPEG webcam frame piped directly from FFmpeg while recording so
-      // the camera stays visually ON continuously (no dead "CAM REC" circle).
-      alreadyMirroredByFfmpeg = true;
-      feed = Image.memory(
-        liveRecFrame,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-      );
-    } else if (viewModel.isRecordingOrPaused) {
-      feed = Container(
-        color: ArdiColors.surfaceContainerHighest,
-        alignment: Alignment.center,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.videocam,
-              size: 24,
-              color: ArdiColors.primary,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'STARTING CAM...',
-              style: ArdiTypography.monoSm(color: ArdiColors.onSurface),
-            ),
-          ],
-        ),
-      );
-    } else {
-      final hasDevice = camera.deviceName.isNotEmpty;
-      feed = Container(
-        color: ArdiColors.surfaceContainerHighest,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              hasDevice ? Icons.videocam : Icons.videocam_off,
-              size: 28,
-              color: hasDevice
-                  ? ArdiColors.primary
-                  : ArdiColors.onSurfaceVariant,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              hasDevice ? 'WEBCAM LIVE' : 'NO CAMERA',
-              style: ArdiTypography.monoSm(
-                color: hasDevice
-                    ? ArdiColors.onSurface
-                    : ArdiColors.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (camera.mirror && !alreadyMirroredByFfmpeg) {
-      feed = Transform.flip(flipX: true, child: feed);
-    }
-
     return Positioned(
       left: left,
       top: top,
@@ -506,7 +420,96 @@ class _DraggableCameraCircle extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  feed,
+                  ValueListenableBuilder<Uint8List?>(
+                    valueListenable: viewModel.liveRecordingCameraFrameNotifier,
+                    builder: (context, liveRecFrame, _) {
+                      Widget feed;
+                      var alreadyMirroredByFfmpeg = false;
+                      final ctrl = viewModel.cameraController;
+                      if (ctrl != null && ctrl.value.isInitialized) {
+                        final previewSize = ctrl.value.previewSize;
+                        final rawW = previewSize?.width ?? 640.0;
+                        final rawH = previewSize?.height ?? 480.0;
+                        final naturalW =
+                            rawW > 0 && rawH > 0 ? math.max(rawW, rawH) : 640.0;
+                        final naturalH =
+                            rawW > 0 && rawH > 0 ? math.min(rawW, rawH) : 480.0;
+                        feed = FittedBox(
+                          fit: BoxFit.cover,
+                          clipBehavior: Clip.hardEdge,
+                          child: SizedBox(
+                            width: naturalW,
+                            height: naturalH,
+                            child: ctrl.buildPreview(),
+                          ),
+                        );
+                      } else if (liveRecFrame != null &&
+                          liveRecFrame.isNotEmpty) {
+                        alreadyMirroredByFfmpeg = true;
+                        feed = Image.memory(
+                          liveRecFrame,
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
+                        );
+                      } else if (viewModel.isRecordingOrPaused) {
+                        feed = Container(
+                          color: ArdiColors.surfaceContainerHighest,
+                          alignment: Alignment.center,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.videocam,
+                                size: 24,
+                                color: ArdiColors.primary,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'STARTING CAM...',
+                                style: ArdiTypography.monoSm(
+                                  color: ArdiColors.onSurface,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      } else {
+                        final hasDevice = camera.deviceName.isNotEmpty;
+                        feed = Container(
+                          color: ArdiColors.surfaceContainerHighest,
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.all(8),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                hasDevice ? Icons.videocam : Icons.videocam_off,
+                                size: 28,
+                                color: hasDevice
+                                    ? ArdiColors.primary
+                                    : ArdiColors.onSurfaceVariant,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                hasDevice ? 'WEBCAM LIVE' : 'NO CAMERA',
+                                style: ArdiTypography.monoSm(
+                                  color: hasDevice
+                                      ? ArdiColors.onSurface
+                                      : ArdiColors.onSurfaceVariant,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+
+                      if (camera.mirror && !alreadyMirroredByFfmpeg) {
+                        feed = Transform.flip(flipX: true, child: feed);
+                      }
+                      return feed;
+                    },
+                  ),
                   if (camera.softBlur)
                     IgnorePointer(
                       child: Container(

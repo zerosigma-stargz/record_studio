@@ -79,7 +79,8 @@ class StudioViewModel extends ChangeNotifier {
   FfmpegEnvironment _ffmpegEnv = const FfmpegEnvironment();
 
   final Map<String, Uint8List> _sourcePreviews = {};
-  Uint8List? _liveRecordingCameraFrame;
+  final ValueNotifier<Uint8List?> liveRecordingCameraFrameNotifier =
+      ValueNotifier<Uint8List?>(null);
   bool _isScanningDevices = false;
   bool _isRefreshingPreview = false;
   bool _disposed = false;
@@ -125,9 +126,11 @@ class StudioViewModel extends ChangeNotifier {
   List<String> get systemAudioDevices => _systemAudioDevices;
   FfmpegEnvironment get ffmpegEnv => _ffmpegEnv;
   CameraController? get cameraController => _webcamService.controller;
-  Uint8List? get liveRecordingCameraFrame => _liveRecordingCameraFrame;
+  Uint8List? get liveRecordingCameraFrame =>
+      liveRecordingCameraFrameNotifier.value;
   bool get isCameraPreviewReady =>
-      _webcamService.isPreviewReady || _liveRecordingCameraFrame != null;
+      _webcamService.isPreviewReady ||
+      liveRecordingCameraFrameNotifier.value != null;
   String? get cameraError => _webcamService.lastError;
 
   Uint8List? get liveScreenPreviewPng {
@@ -759,13 +762,14 @@ class StudioViewModel extends ChangeNotifier {
           soundConfig: _soundConfig,
           onLiveCameraFrame: (Uint8List jpeg) {
             if (_disposed) return;
-            _liveRecordingCameraFrame = jpeg;
-            _safeNotify();
+            // Repaint ONLY the 180×180 camera circle instead of rebuilding
+            // the entire RecordingStudioView 15×/sec.
+            liveRecordingCameraFrameNotifier.value = jpeg;
           },
         );
       } catch (e) {
         _recordingState = StudioRecordingState.idle;
-        _liveRecordingCameraFrame = null;
+        liveRecordingCameraFrameNotifier.value = null;
         _setBanner('Gagal memulai rekaman FFmpeg: $e', isError: true);
         if (_cameraConfig.enabled && _cameraDevices.isNotEmpty) {
           unawaited(
@@ -910,12 +914,12 @@ class StudioViewModel extends ChangeNotifier {
         _webcamService
             .startPreview(preferredName: _cameraConfig.deviceName)
             .then((_) {
-          _liveRecordingCameraFrame = null;
+          liveRecordingCameraFrameNotifier.value = null;
           _safeNotify();
         }),
       );
     } else {
-      _liveRecordingCameraFrame = null;
+      liveRecordingCameraFrameNotifier.value = null;
     }
 
     if (createdTake != null) {
@@ -945,6 +949,7 @@ class StudioViewModel extends ChangeNotifier {
     unawaited(_recordingService.dispose());
     unawaited(_webcamService.releasePreview());
     unawaited(_hotkeyService.dispose());
+    liveRecordingCameraFrameNotifier.dispose();
     super.dispose();
   }
 }

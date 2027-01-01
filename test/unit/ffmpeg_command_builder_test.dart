@@ -66,9 +66,11 @@ void main() {
       );
 
       final joined = args.join(' ');
+      expect(args, contains('-stdin'));
       expect(args.indexOf('dshow'), lessThan(args.indexOf('gdigrab')));
       expect(joined, contains('-f gdigrab'));
       expect(joined, contains('-i desktop'));
+      expect(joined, contains('-framerate 30'));
       expect(joined, contains('-vcodec mjpeg'));
       expect(joined, contains('-rtbufsize 200M'));
       expect(joined, contains('-video_size 640x480'));
@@ -77,6 +79,8 @@ void main() {
       expect(joined, contains('-i audio=Microphone (Realtek(R) Audio)'));
       expect(joined, contains('-i audio=Stereo Mix (Realtek(R) Audio)'));
       expect(joined, contains('-loop 1'));
+      expect(joined, contains('setpts=PTS-STARTPTS,fps=24'));
+      expect(joined, contains('format=yuv420p[base_v]'));
       expect(joined, contains('aresample=async=1'));
       expect(joined, contains('flags=fast_bilinear'));
       expect(joined, contains('alphamerge'));
@@ -87,6 +91,41 @@ void main() {
       expect(joined, contains('-max_muxing_queue_size 1024'));
       expect(joined, contains('-c:v h264_nvenc'));
       expect(args.last, r'C:\temp\seg_000.mkv');
+    });
+
+    test('uses ddagrab GPU Desktop Duplication for primary display when useDdagrab is true', () {
+      final args = builder.buildRecordingSegmentArgs(
+        source: primaryDisplay,
+        deviceConfig: const DeviceLayerConfig(
+          resolutionPreset: CaptureResolutionPreset.hd720,
+        ),
+        cameraConfig: const CameraLayerConfig(
+          enabled: true,
+          deviceName: 'Integrated Webcam',
+        ),
+        soundConfig: const SoundLayerConfig(enabled: false),
+        outputPath: r'C:\temp\dda_seg.mkv',
+        preferredEncoder: 'libx264',
+        hasWebcamInput: true,
+        hasMicInput: false,
+        hasSystemAudioInput: false,
+        useDdagrab: true,
+      );
+
+      final joined = args.join(' ');
+      expect(joined, contains('-stdin'));
+      expect(joined, contains('-init_hw_device d3d11va'));
+      expect(joined, contains('ddagrab=output_idx=0:framerate=24:draw_mouse=1'));
+      expect(joined, contains('hwdownload,format=bgra'));
+      expect(joined, isNot(contains('-f gdigrab')));
+    });
+
+    test('builds lossless MKV remux args to repair missing trailer metadata', () {
+      final args = builder.buildRemuxArgs(
+        inputPath: r'C:\temp\raw.mkv',
+        outputPath: r'C:\temp\fixed.mkv',
+      );
+      expect(args.join(' '), contains('-i C:\\temp\\raw.mkv -c copy C:\\temp\\fixed.mkv'));
     });
 
     test('uses gdigrab title=... when capturing a specific Windows application window', () {
